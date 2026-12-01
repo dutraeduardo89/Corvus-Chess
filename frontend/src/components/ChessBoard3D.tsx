@@ -1,10 +1,18 @@
-﻿'use client';
+'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Chess, Square } from 'chess.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  chooseBotMove,
+  computeGameStatus,
+  createGameInApi,
+  movePieceFreely,
+  updateGameInApi,
+  type GameMode,
+} from './chessModes';
 
 const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 
@@ -221,15 +229,60 @@ export default function ChessBoard3D() {
   const legalMovesRef = useRef<Array<{ from: Square; to: Square; promotion?: 'q' }>>([]);
   const syncPiecesRef = useRef<() => void>(() => {});
   const updateHighlightsRef = useRef<() => void>(() => {});
+  const gameIdRef = useRef<number | null>(null);
+  const modeRef = useRef<GameMode>('bot');
+  const isBotThinkingRef = useRef<boolean>(false);
+  const freeSnapshotsRef = useRef<Array<{ fen: string; label: string }>>([]);
+  const persistGameRef = useRef<(fen: string, status: string) => Promise<void>>(async () => {});
+  const syncHudRef = useRef<() => void>(() => {});
 
   const [turn, setTurn] = useState<'w' | 'b'>('w');
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
+  const [gameId, setGameId] = useState<number | null>(null);
+  const [mode, setMode] = useState<GameMode>('bot');
+  const [isBotThinking, setIsBotThinking] = useState<boolean>(false);
+  const [canUndo, setCanUndo] = useState<boolean>(false);
+  const [freeMoveCount, setFreeMoveCount] = useState<number>(0);
+  const [dbSyncState, setDbSyncState] = useState<'idle' | 'saving' | 'saved' | 'offline'>('idle');
+  const [webglError, setWebglError] = useState<string | null>(null);
 
-  const syncHud = () => {
+  const persistGame = useCallback(async (fen: string, status: string) => {
+    setDbSyncState('saving');
+    try {
+      let id = gameIdRef.current;
+      if (id === null) {
+        const created = await createGameInApi();
+        if (!created) {
+          setDbSyncState('offline');
+          return;
+        }
+        id = created.id;
+        gameIdRef.current = id;
+        setGameId(id);
+      }
+
+      const ok = await updateGameInApi(id, fen, status);
+      setDbSyncState(ok ? 'saved' : 'offline');
+    } catch {
+      setDbSyncState('offline');
+    }
+  }, []);
+
+  const syncHud = useCallback(() => {
     const chess = chessRef.current;
     setTurn(chess.turn());
     setHistory(chess.history());
+    setCanUndo(
+      modeRef.current === 'free'
+        ? freeSnapshotsRef.current.length > 0
+        : chess.history().length > 0
+    );
+
+    if (modeRef.current === 'free') {
+      setStatusBanner(null);
+      return;
+    }
 
     if (chess.isCheckmate()) {
       const winner = chess.turn() === 'w' ? 'Pretas' : 'Brancas';
@@ -242,51 +295,263 @@ export default function ChessBoard3D() {
     } else {
       setStatusBanner(null);
     }
-  };
+  }, []);
 
-  const handleReset = () => {
+  useEffect(() => {
+    persistGameRef.current = persistGame;
+  }, [persistGame]);
+
+  useEffect(() => {
+    syncHudRef.current = syncHud;
+  }, [syncHud]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const initGame = async () => {
+      try {
+        const created = await createGameInApi();
+        if (cancelled) return;
+        if (created) {
+          gameIdRef.current = created.id;
+          setGameId(created.id);
+          setDbSyncState('saved');
+        } else {
+          setDbSyncState('offline');
+        }
+      } catch {
+        if (!cancelled) {
+          setDbSyncState('offline');
+        }
+      }
+    };
+
+    void initGame();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleReset = useCallback(() => {
     chessRef.current.reset();
     selectedSquareRef.current = null;
     legalMovesRef.current = [];
+    freeSnapshotsRef.current = [];
+    setFreeMoveCount(0);
+    isBotThinkingRef.current = false;
+    setIsBotThinking(false);
     updateHighlightsRef.current();
     syncPiecesRef.current();
     syncHud();
-  };
+
+    gameIdRef.current = null;
+    setGameId(null);
+    setDbSyncState('saving');
+    void createGameInApi()
+      .then((created) => {
+        if (created) {
+          gameIdRef.current = created.id;
+          setGameId(created.id);
+          setDbSyncState('saved');
+        } else {
+          setDbSyncState('offline');
+        }
+      })
+      .catch(() => {
+        setDbSyncState('offline');
+      });
+  }, [syncHud]);
+
+  const handleUndo = useCallback(() => {
+    if (isBotThinkingRef.current) return;
+
+    const chess = chessRef.current;
+    selectedSquareRef.current = null;
+    legalMovesRef.current = [];
+
+    if (modeRef.current === 'free') {
+      const snapshot = freeSnapshotsRef.current.pop();
+      if (!snapshot) return;
+      chess.load(snapshot.fen);
+      setFreeMoveCount(freeSnapshotsRef.current.length);
+      updateHighlightsRef.current();
+      syncPiecesRef.current();
+      syncHud();
+      void persistGameRef.current(chess.fen(), 'Playing');
+      return;
+    }
+
+    if (chess.history().length === 0) return;
+    chess.undo();
+    if (modeRef.current === 'bot' && chess.turn() === 'b' && chess.history().length > 0) {
+      chess.undo();
+    }
+
+    updateHighlightsRef.current();
+    syncPiecesRef.current();
+    syncHud();
+    void persistGameRef.current(chess.fen(), computeGameStatus(chess));
+  }, [syncHud]);
+
+  const handleModeChange = useCallback(
+    (nextMode: GameMode) => {
+      if (nextMode === modeRef.current) return;
+      modeRef.current = nextMode;
+      setMode(nextMode);
+      selectedSquareRef.current = null;
+      legalMovesRef.current = [];
+      isBotThinkingRef.current = false;
+      setIsBotThinking(false);
+      freeSnapshotsRef.current = [];
+      setFreeMoveCount(0);
+      updateHighlightsRef.current();
+      syncPiecesRef.current();
+      syncHud();
+    },
+    [syncHud]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
+
+      if (e.key === 'Escape' && selectedSquareRef.current) {
+        selectedSquareRef.current = null;
+        legalMovesRef.current = [];
+        updateHighlightsRef.current();
+        syncPiecesRef.current();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo]);
+
+  useEffect(() => {
+    if (mode !== 'bot' || turn !== 'b' || chessRef.current.isGameOver()) {
+      return;
+    }
+
+    isBotThinkingRef.current = true;
+    setIsBotThinking(true);
+
+    const timer = window.setTimeout(() => {
+      try {
+        const chess = chessRef.current;
+        if (modeRef.current !== 'bot' || chess.turn() !== 'b' || chess.isGameOver()) {
+          return;
+        }
+        const botMove = chooseBotMove(chess);
+        if (!botMove) return;
+
+        chess.move(botMove);
+        selectedSquareRef.current = null;
+        legalMovesRef.current = [];
+        updateHighlightsRef.current();
+        syncPiecesRef.current();
+        syncHudRef.current();
+        void persistGameRef.current(chess.fen(), computeGameStatus(chess));
+      } finally {
+        isBotThinkingRef.current = false;
+        setIsBotThinking(false);
+      }
+    }, 380);
+
+    return () => {
+      window.clearTimeout(timer);
+      isBotThinkingRef.current = false;
+      setIsBotThinking(false);
+    };
+  }, [mode, turn]);
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x12151a);
+    let rendererHandle: THREE.WebGLRenderer | null = null;
+    let controlsHandle: OrbitControls | null = null;
+    let pmremHandle: THREE.PMREMGenerator | null = null;
+    let envTargetHandle: THREE.WebGLRenderTarget | null = null;
+    let shadowGeoHandle: THREE.PlaneGeometry | null = null;
+    let contactShadowTexHandle: THREE.CanvasTexture | null = null;
+    let contactShadowMatHandle: THREE.MeshBasicMaterial | null = null;
+    let resizeHandler: (() => void) | null = null;
+    let pointerDownHandler: ((e: PointerEvent) => void) | null = null;
+    let pointerUpHandler: ((e: PointerEvent) => void) | null = null;
+    let controlsChangeHandler: (() => void) | null = null;
+    let animId = 0;
 
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
+    const cleanup = () => {
+      cancelAnimationFrame(animId);
+      if (resizeHandler) {
+        window.removeEventListener('resize', resizeHandler);
+      }
+      if (rendererHandle) {
+        if (pointerDownHandler) {
+          rendererHandle.domElement.removeEventListener('pointerdown', pointerDownHandler);
+        }
+        if (pointerUpHandler) {
+          rendererHandle.domElement.removeEventListener('pointerup', pointerUpHandler);
+        }
+      }
+      if (controlsHandle) {
+        if (controlsChangeHandler) {
+          controlsHandle.removeEventListener('change', controlsChangeHandler);
+        }
+        controlsHandle.dispose();
+      }
+      shadowGeoHandle?.dispose();
+      contactShadowTexHandle?.dispose();
+      contactShadowMatHandle?.dispose();
+      envTargetHandle?.dispose();
+      pmremHandle?.dispose();
+      if (rendererHandle) {
+        rendererHandle.dispose();
+        if (rendererHandle.domElement.parentNode === container) {
+          container.removeChild(rendererHandle.domElement);
+        }
+      }
+    };
 
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
-    camera.position.set(0, 11.2, 11.2);
+    try {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x12151a);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.appendChild(renderer.domElement);
+      const width = container.clientWidth || window.innerWidth;
+      const height = container.clientHeight || window.innerHeight;
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.target.set(0, 0, 0);
-    controls.maxPolarAngle = Math.PI / 2 - 0.06;
-    controls.minDistance = 6;
-    controls.maxDistance = 24;
+      const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
+      camera.position.set(0, 11.2, 11.2);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.45;
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      rendererHandle = renderer;
+      renderer.setSize(width, height);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controlsHandle = controls;
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.target.set(0, 0, 0);
+      controls.maxPolarAngle = Math.PI / 2 - 0.06;
+      controls.minDistance = 6;
+      controls.maxDistance = 24;
+
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmremHandle = pmrem;
+      const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      envTargetHandle = envTarget;
+      scene.environment = envTarget.texture;
+      scene.environmentIntensity = 0.45;
 
     scene.add(new THREE.AmbientLight(0xdbeafe, 0.25));
 
@@ -340,13 +605,16 @@ export default function ChessBoard3D() {
     scene.add(piecesGroup);
 
     const contactShadowTex = createContactShadowTexture();
+    contactShadowTexHandle = contactShadowTex;
     const contactShadowMat = new THREE.MeshBasicMaterial({
       map: contactShadowTex,
       transparent: true,
       depthWrite: false,
       opacity: 0.9,
     });
+    contactShadowMatHandle = contactShadowMat;
     const shadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
+    shadowGeoHandle = shadowGeo;
 
     const matWhitePiece = new THREE.MeshStandardMaterial({
       color: 0xf8fafc,
@@ -473,6 +741,9 @@ export default function ChessBoard3D() {
     };
 
     const handleBoardClickAt = (clientX: number, clientY: number) => {
+      if (isBotThinkingRef.current) return;
+      if (modeRef.current === 'bot' && chessRef.current.turn() === 'b') return;
+
       const clickedSq = getClickedSquare(clientX, clientY);
       if (!clickedSq) return;
 
@@ -494,7 +765,9 @@ export default function ChessBoard3D() {
               legalMovesRef.current = [];
               updateHighlights();
               syncPiecesFromBoard();
-              syncHud();
+              syncHudRef.current();
+              setCanUndo(chess.history().length > 0);
+              persistGameRef.current(chess.fen(), computeGameStatus(chess));
               return;
             }
           } catch {
@@ -503,11 +776,36 @@ export default function ChessBoard3D() {
         }
       }
 
+      if (selSq && selSq !== clickedSq && modeRef.current === 'free') {
+        const prevFen = chess.fen();
+        const result = movePieceFreely(chess, selSq, clickedSq);
+        if (result.ok) {
+          freeSnapshotsRef.current.push({ fen: prevFen, label: result.notation });
+          setFreeMoveCount(freeSnapshotsRef.current.length);
+          selectedSquareRef.current = null;
+          legalMovesRef.current = [];
+          updateHighlights();
+          syncPiecesFromBoard();
+          syncHudRef.current();
+          setCanUndo(true);
+          persistGameRef.current(chess.fen(), 'Playing');
+          return;
+        }
+      }
+
       // 2. Seleciona ou alterna uma peça da vez
       const piece = chess.get(clickedSq);
-      if (piece && piece.color === chess.turn()) {
+      if (piece && (modeRef.current === 'free' || piece.color === chess.turn())) {
         if (selSq === clickedSq) {
           selectedSquareRef.current = null;
+          legalMovesRef.current = [];
+          updateHighlights();
+          syncPiecesFromBoard();
+          return;
+        }
+
+        if (modeRef.current === 'free') {
+          selectedSquareRef.current = clickedSq;
           legalMovesRef.current = [];
           updateHighlights();
           syncPiecesFromBoard();
@@ -538,6 +836,7 @@ export default function ChessBoard3D() {
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
     };
+    pointerDownHandler = onPointerDown;
 
     const onPointerUp = (e: PointerEvent) => {
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
@@ -545,6 +844,7 @@ export default function ChessBoard3D() {
         handleBoardClickAt(e.clientX, e.clientY);
       }
     };
+    pointerUpHandler = onPointerUp;
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
@@ -557,10 +857,10 @@ export default function ChessBoard3D() {
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
+    resizeHandler = onResize;
     window.addEventListener('resize', onResize);
 
     let needsRender = true;
-    let animId = 0;
     requestRender = () => {
       needsRender = true;
     };
@@ -568,6 +868,7 @@ export default function ChessBoard3D() {
     const onControlsChange = () => {
       needsRender = true;
     };
+    controlsChangeHandler = onControlsChange;
     controls.addEventListener('change', onControlsChange);
 
     const animate = () => {
@@ -579,23 +880,15 @@ export default function ChessBoard3D() {
       }
     };
     animate();
+    } catch {
+      cleanup();
+      setWebglError(
+        'Não foi possível inicializar o contexto WebGL neste navegador/GPU. Verifique se a aceleração de hardware está ativada nas configurações do navegador e se as flags de WebGL estão habilitadas.'
+      );
+      return;
+    }
 
-    return () => {
-      cancelAnimationFrame(animId);
-      window.removeEventListener('resize', onResize);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      controls.dispose();
-      shadowGeo.dispose();
-      contactShadowTex.dispose();
-      contactShadowMat.dispose();
-      envTarget.dispose();
-      pmrem.dispose();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
-    };
+    return cleanup;
   }, []);
 
   const movePairs: Array<{ num: number; white?: string; black?: string }> = [];
@@ -609,20 +902,93 @@ export default function ChessBoard3D() {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden select-none bg-zinc-950 text-zinc-100">
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex flex-wrap items-center justify-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/90 px-4 py-2.5 shadow-lg backdrop-blur">
-        <div className="flex items-center gap-2">
+      <div
+        role="region"
+        aria-label="Controles da partida Corvus Chess"
+        className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex flex-wrap items-center justify-center gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900/95 px-4 py-2.5 shadow-lg backdrop-blur"
+      >
+        <span className="text-xs font-extrabold tracking-wide uppercase text-emerald-400">
+          Corvus Chess
+        </span>
+
+        <div className="flex items-center gap-2 border-l border-zinc-700 pl-2.5" aria-live="polite">
           <span
+            aria-hidden="true"
             className={`inline-block h-3.5 w-3.5 rounded-full border ${
               turn === 'w' ? 'bg-white border-zinc-400' : 'bg-zinc-900 border-zinc-500'
             }`}
           />
           <span className="text-sm font-semibold">
-            {turn === 'w' ? 'Vez das Brancas' : 'Vez das Pretas'}
+            {mode === 'free'
+              ? `Prática Livre (${freeMoveCount} ${freeMoveCount === 1 ? 'movimento' : 'movimentos'})`
+              : isBotThinking
+                ? 'Bot pensando...'
+                : turn === 'w'
+                  ? 'Vez das Brancas'
+                  : 'Vez das Pretas'}
           </span>
         </div>
 
+        <div role="group" aria-label="Modo de jogo" className="flex items-center rounded-lg bg-zinc-800 p-0.5 text-xs">
+          <button
+            type="button"
+            aria-pressed={mode === 'bot'}
+            onClick={() => handleModeChange('bot')}
+            className={`rounded-md px-2.5 py-1 font-medium transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400 ${
+              mode === 'bot' ? 'bg-emerald-600 text-white' : 'text-zinc-300 hover:text-white'
+            }`}
+          >
+            Humano vs. Bot
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'pvp'}
+            onClick={() => handleModeChange('pvp')}
+            className={`rounded-md px-2.5 py-1 font-medium transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400 ${
+              mode === 'pvp' ? 'bg-emerald-600 text-white' : 'text-zinc-300 hover:text-white'
+            }`}
+          >
+            2 Jogadores
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === 'free'}
+            onClick={() => handleModeChange('free')}
+            className={`rounded-md px-2.5 py-1 font-medium transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400 ${
+              mode === 'free' ? 'bg-emerald-600 text-white' : 'text-zinc-300 hover:text-white'
+            }`}
+          >
+            Prática Livre
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleUndo}
+          disabled={!canUndo || isBotThinking}
+          aria-label="Voltar lance (atalho Ctrl+Z)"
+          title="Voltar lance (Ctrl+Z)"
+          className="rounded-lg border border-zinc-600 bg-zinc-800 px-3 py-1 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400"
+        >
+          Voltar Lance
+        </button>
+
+        <span className="text-[11px] font-mono text-zinc-400">
+          {gameId ? `Partida #${gameId}` : 'Local'} •{' '}
+          {dbSyncState === 'saving'
+            ? 'Salvando...'
+            : dbSyncState === 'saved'
+              ? 'MySQL OK'
+              : dbSyncState === 'offline'
+                ? 'API Offline'
+                : 'Pronto'}
+        </span>
+
         {statusBanner && (
-          <span className="rounded-md bg-amber-500/20 border border-amber-400/50 px-2.5 py-0.5 text-xs font-bold text-amber-300">
+          <span
+            role="status"
+            className="rounded-md bg-amber-500/20 border border-amber-400/50 px-2.5 py-0.5 text-xs font-bold text-amber-300"
+          >
             {statusBanner}
           </span>
         )}
@@ -630,7 +996,8 @@ export default function ChessBoard3D() {
         <button
           type="button"
           onClick={handleReset}
-          className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-emerald-500 cursor-pointer"
+          aria-label="Reiniciar partida"
+          className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-emerald-500 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-300"
         >
           Reiniciar
         </button>
@@ -658,7 +1025,19 @@ export default function ChessBoard3D() {
         </div>
       </aside>
 
-      <div ref={mountRef} className="w-full h-full" />
+      {webglError ? (
+        <div className="flex h-full w-full items-center justify-center px-6 pt-24">
+          <div
+            role="alert"
+            className="max-w-md rounded-xl border border-amber-500/40 bg-zinc-900/95 p-6 text-center shadow-xl"
+          >
+            <h2 className="text-base font-bold text-amber-300">WebGL indisponível</h2>
+            <p className="mt-2 text-sm leading-relaxed text-zinc-300">{webglError}</p>
+          </div>
+        </div>
+      ) : (
+        <div ref={mountRef} className="w-full h-full" />
+      )}
     </div>
   );
 }
