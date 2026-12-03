@@ -17,8 +17,8 @@ Corvus Chess needs a cohesive, sober chess-platform identity inspired by the vin
    - WCAG AA contrast on all text and interactive controls.
    - Full keyboard navigation with visible `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/90`.
    - Semantic landmarks, `aria-live="polite"` turn/status announcements, `aria-pressed` on mode/level selectors, and `role="dialog"`/`aria-modal="true"` on drawers and modals.
-3. **3D Scene Invariant**:
-   - `frontend/src/components/ChessBoard3D.tsx` Three.js scene, `PerspectiveCamera`, `OrbitControls`, `RoomEnvironment`, `AmbientLight`, `keyLight`, `rimLight`, sculpted piece geometries, and board/piece materials MUST remain intact unless an explicit ADR authorizes changes.
+3. **Board Presentation**:
+   - `frontend/src/components/ChessBoard3D.tsx` renders a cohesive 1930s vintage 2D parchment-and-walnut illustrated board (`#e9dab8` / `#7a6244`) with high-contrast inked pieces, preserving `ChessBoard3DProps` and all game/clock/bot/free-practice mechanics.
 4. **Asset Placement Convention**:
    - User-provided Corvus illustrations, emblems, and textures belong under `frontend/public/assets/corvus/` (referenced at `/assets/corvus/<filename>`). Do not scatter binary assets inside `frontend/src/`.
 

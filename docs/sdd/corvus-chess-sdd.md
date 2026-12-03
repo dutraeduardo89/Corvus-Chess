@@ -1,34 +1,61 @@
 # Corvus Chess — Software Design Document (SDD)
 
-## 1. Overview
-Corvus Chess is a 3D editorial chess platform built with **Next.js 16 (App Router, React 19, TypeScript, Tailwind CSS v4, Three.js, chess.js)** and a **.NET 9 Minimal API (Clean Architecture + DDD + CQRS/Mediator + EF Core/MySQL)**.
+## 1. Overview & Anti-AI-Slop Conventions
+Corvus Chess is an **English-first**, 1930s vintage club chess platform built with:
+- **Frontend**: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, `chess.js`, hand-inked SVG pieces.
+- **Backend**: .NET 9 Minimal API structured with Clean Architecture (`Domain`, `Application`, `Infrastructure`, `Api`), Rich DDD aggregates, in-process CQRS/Mediator, and EF Core + Pomelo MySQL.
+
+### Anti-AI-Slop & Editorial Rules
+- Vintage/Victorian club restraint: aged parchment (`#efe3c6`), india ink (`#1a1410`), sepia walnut (`#473626`), antique gold (`#c99642`).
+- Minimal borders, shadows, and gradients; zero SaaS/dashboard card clutter; board is protagonist; every control is functional.
+
+### Color & Token Standards (Sampled from Corvus Artwork — `globals.css`)
+- Deep espresso ink: `--corvus-ink` (`#140f0b`)
+- Warm walnut & mahogany surfaces: `--corvus-walnut` (`#1f1711`), `--corvus-mahogany` (`#2c2016`)
+- Warm sepia hairline borders: `--corvus-border` (`#473626`)
+- Warm parchment & aged cream text: `--corvus-parchment` (`#efe3c6`), `--corvus-cream` (`#d8c59e`), `--corvus-muted` (`#a48e6c`)
+- Antique gold & bright brass accents: `--corvus-gold` (`#c99642`), `--corvus-gold-bright` (`#e2b45d`) (focus rings, active turns, primary CTAs).
+- 3D viewport background remains untouched (`#12151a` in `ChessBoard3D.tsx`).
+
+### Folder Organization & Contributing
+- `frontend/src/app/`: App Router pages (`/` Start Screen, `/hub` Xbox-style Central Hub, `/play`, `/auth`, `/settings`).
+- `frontend/src/components/`: 3D board (`ChessBoard3D.tsx`), guide drawer (`ChessGuideDrawer.tsx`), `LoadingScreen.tsx`, `chessModes.ts`.
+- `frontend/src/lib/`: Client preferences & local storage (`preferences.ts`).
+- `frontend/public/assets/corvus/`: Branded Corvus artwork served at `/assets/corvus/<file>`.
+- `backend/`: `Domain/`, `Application/`, `Infrastructure/`, `Api/`, `Migrations/`.
+- **Contribution rule**: Follow `AGENTS.md` task precedence (`Task 0 → Task 1 → Task 2 → Task 3 → Task 4`), keep `ChessBoard3D.tsx` 3D scene/camera/materials/lighting intact, and update `docs/engineering-log.md` on every task.
 
 ## 2. Core Screens & Navigation Flow
 
 | Screen | Route / Component | Purpose & Status |
 |---|---|---|
-| **Splash / Start** | Planned (`/splash` or Hub intro) | Branded Corvus entrance with emblem & quick resume/start action. |
-| **Central Hub** | `frontend/src/app/page.tsx` (`/`) | **Implemented.** Minimalist dark (`#0b0d10`) hub with Corvus SVG emblem, Bot level selector (`Fácil`, `Médio`, `Tático`), `1v1 Local`, `Treino Livre`, and `Guia de Peças & Tática`. |
-| **Loading Screen** | `Suspense` fallback in `/play` | **Implemented (minimal).** Displays loading state while `useSearchParams` and WebGL initialize. Expandable to branded asset preloader. |
-| **Board / Match View** | `frontend/src/app/play/page.tsx` + `ChessBoard3D.tsx` | **Implemented.** Fullscreen 3D board, editorial top HUD (`← Menu`, mode badge, turn/status, `Voltar Lance`, `Reiniciar`, `Guia`), chess clock, move history panel, promotion modal, and guide drawer. |
-| **Pause Screen** | Planned (Match overlay) | Modal/overlay pausing local clock & input with Resume, Restart, Settings, and Exit to Hub. |
-| **Auth Screen** | Planned (`/auth`) | Sign-in / registration / guest mode for online matchmaking and persisted player profiles. |
-| **Settings Screen** | Planned (`/settings`) | Accessibility (reduced motion, high contrast, keyboard hints, sound volume), user profile, and default clock/board preferences. |
+| **Start Screen** | `frontend/src/app/page.tsx` (`/`) | **Implemented.** Clean full-bleed `start-screen.jpg` with lower-docked **Enter Hub**, **Sign In**, and **Settings** triggers (no top bar or corner logo clutter). |
+| **Central Hub (Xbox-Style)** | `frontend/src/app/hub/page.tsx` (`/hub`) | **Implemented.** Compact top bar (`← Start`, `Settings`, `Offline`/`Online`, `Sign In`), full-bleed dynamic artwork switcher, Bot difficulty + Side (`White`/`Black`/`Random`) + Clock (`Default`, `3m`–`15m`, `Custom`), Online room shell, and Guide trigger. |
+| **Loading Screen** | `frontend/src/components/LoadingScreen.tsx` | **Implemented.** Full-bleed `loading-screen.jpg`, Corvus crest, and determinate progress bar (`role="progressbar"`) used when entering `/hub`, launching modes, and in `/play` `Suspense` fallback. |
+| **Auth Screen** | `frontend/src/app/auth/page.tsx` (`/auth`) | **Implemented (UI + local profile).** Sign In / Create Account tabs and Guest offline entry; full JWT + RLS arrives in Task 3/4. |
+| **Settings Screen** | `frontend/src/app/settings/page.tsx` (`/settings`) | **Implemented.** User profile, accessibility switches (`High Contrast`, `Reduced Motion`, `Screen-Reader Move Announcements`), Audio cues, and Board & Clock preferences (`3/5/10 min`, `3D Hand Move Indicator`) persisted to `localStorage`. |
+| **Board / Match View + Pause** | `frontend/src/app/play/page.tsx` + `ChessBoard3D.tsx` | **Implemented.** Vintage 1930s 2D parchment-and-walnut board, English-first HUD (`← Hub`, mode badge, `Offline`/`Online` badge, turn/status, `Undo`, `Pause`, `Restart`, `Guide`), Chess Clock with `Pass Turn · Clock`, Move History ledger, non-blocking hand animation, and accessible **Pause Screen** (`Esc` or `Pause`). |
 
-## 3. Game Modes
-- **Offline Bot (`mode=bot&level=easy|medium|tactical`)**: Human plays White; local heuristic bot plays Black after a short thinking delay.
-- **1v1 Local (`mode=pvp`)**: Pass-and-play on the same screen enforcing official chess rules.
-- **Treino Livre (`mode=free`)**: Unrestricted piece movement (`movePieceFreely`) with undo snapshots for study.
-- **Online Multiplayer (Roadmap)**: Room-based matchmaking with server-authoritative move validation (`POST /games/{id}/moves`) and real-time sync.
+## 3. Task & Checklist Tracker (`Task 0 → Task 4`)
 
-## 4. Match Mechanics
-- **Chess Clock & Turn Button**:
-  - 5-minute (`05:00`) countdown per side in turn-based modes (`bot`, `pvp`), `tabular-nums`, low-time amber warning (`< 30s`), and automatic timeout adjudication.
-  - Accessible `Passar turno · Relógio` control (`aria-label`, disabled during check, promotion, bot thinking, or game over).
-- **3D Hand / Pointer Move Animation**:
-  - Read-only 3D-to-2D projection (`projectSquareRef`) maps source/target squares to viewport coordinates without altering the Three.js scene/camera.
-  - Renders a `pointer-events-none` dashed trajectory + sliding hand SVG badge (`460ms cubic-bezier(0.22, 1, 0.36, 1)`) so user clicks are never blocked.
-
-## 5. Assets & Directory Layout
-- Currently `frontend/public/` contains only Next.js starter SVGs (`next.svg`, `vercel.svg`, `file.svg`, `globe.svg`, `window.svg`).
-- Place user-provided Corvus illustrations, emblems, and textures in `frontend/public/assets/corvus/` and reference them via `/assets/corvus/<file>`.
+- **Task 0 — Foundation, ADR/SDD, Harness & Governance**
+  - [x] `docs/adr/` (ADR-001, ADR-002, ADR-003)
+  - [x] `docs/sdd/corvus-chess-sdd.md`, `docs/harness.md`, `docs/engineering-log.md`
+  - [x] Root `AGENTS.md` and `frontend/AGENTS.md` alignment
+- **Task 1 — English-First Core UX, Assets, Hub, Auth, Settings, Loading & Pause**
+  - [x] Import Corvus artwork from Downloads to `frontend/public/assets/corvus/`
+  - [x] English-first UI across Hub, Play HUD, Guide Drawer, Auth, Settings, Loading, and Pause
+  - [x] Offline/Online mode toggle + Online room code lobby shell
+  - [x] Accessibility preferences (`High Contrast`, `Reduced Motion`, `ARIA Announcements`) wired to `ChessBoard3D`
+- **Task 2 — Backend Clean Architecture, Rich DDD & CQRS/Mediator**
+  - [x] `Domain` (`Game`, `ChessMove`, `GameStatus`, `TurnColor`, `DomainException`)
+  - [x] `Application` (`IMediator`, Commands & Queries, `IGameRepository`, `GameDto`)
+  - [x] `Infrastructure` (`ChessDbContext`, `EfGameRepository`) & `Api` (`GameEndpoints`)
+- **Task 3 — Auth, User Profiles, Server Persistence & Concurrency**
+  - [ ] JWT / session authentication & `/auth` backend integration
+  - [ ] Persist user preferences & match history per user in MySQL
+  - [ ] Optimistic concurrency (`RowVersion`) + `Moves` table for multi-match concurrency
+- **Task 4 — Online Multiplayer, Real-Time Sync & Row-Level Security (RLS)**
+  - [ ] SignalR / WebSocket hub for real-time room sync (`/play?online=1&room=...`)
+  - [ ] Server-authoritative chess clock & legal-move enforcement
+  - [ ] Database / query-filter RLS policies isolating player matches

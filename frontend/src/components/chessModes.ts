@@ -3,6 +3,8 @@ import type { Move, PieceSymbol, Color, Square } from 'chess.js';
 
 export type GameMode = 'bot' | 'pvp' | 'free';
 
+export type BotLevel = 'easy' | 'medium' | 'tactical';
+
 export interface GameRecord {
   id: number;
   fen: string;
@@ -26,32 +28,99 @@ export function computeGameStatus(chess: Chess): string {
   return 'Playing';
 }
 
-export function chooseBotMove(chess: Chess): Move | null {
+const PIECE_VALUES: Record<string, number> = {
+  p: 1,
+  n: 3,
+  b: 3,
+  r: 5,
+  q: 9,
+  k: 100,
+};
+
+const CENTER_SQUARES = new Set<string>(['d4', 'd5', 'e4', 'e5']);
+
+function scoreMoveBase(mv: Move): number {
+  let score = 0;
+  if (mv.san.includes('#')) score += 1000;
+  if (mv.captured) {
+    const capturedVal = PIECE_VALUES[mv.captured] ?? 1;
+    const moverVal = PIECE_VALUES[mv.piece] ?? 1;
+    score += capturedVal * 3 - moverVal * 0.25;
+  }
+  if (mv.promotion === 'q') score += 8;
+  if (mv.san.includes('+')) score += 1.5;
+  if (CENTER_SQUARES.has(mv.to)) score += 0.5;
+  if (mv.san === 'O-O' || mv.san === 'O-O-O') score += 0.8;
+  return score;
+}
+
+export function chooseBotMove(chess: Chess, level: BotLevel = 'medium'): Move | null {
   const verboseMoves = chess.moves({ verbose: true });
   if (verboseMoves.length === 0) return null;
 
-  const pieceValues: Record<string, number> = {
-    p: 1,
-    n: 3,
-    b: 3,
-    r: 5,
-    q: 9,
-    k: 100,
-  };
+  if (level === 'easy') {
+    const scored = verboseMoves.map((mv) => {
+      let score = Math.random() * 6;
+      if (mv.captured) score += (PIECE_VALUES[mv.captured] ?? 1) * 0.8;
+      if (mv.san.includes('+') || mv.san.includes('#')) score += 0.5;
+      return { mv, score };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    const pool = scored.slice(0, Math.min(6, scored.length));
+    return pool[Math.floor(Math.random() * pool.length)]?.mv ?? verboseMoves[0];
+  }
 
-  const scored = verboseMoves.map((mv) => {
-    let score = Math.random() * 0.4;
-    if (mv.captured) {
-      score += (pieceValues[mv.captured] ?? 1) * 3;
-    }
-    if (mv.san.includes('+') || mv.san.includes('#')) {
-      score += 1.5;
-    }
-    if (mv.promotion === 'q') {
-      score += 8;
-    }
-    return { mv, score };
-  });
+  if (level === 'tactical') {
+    const scored = verboseMoves.map((mv) => {
+      let score = scoreMoveBase(mv) + Math.random() * 0.15;
+      if (mv.san.includes('#')) {
+        score += 10000;
+        return { mv, score };
+      }
+
+      const sim = new Chess(chess.fen());
+      sim.move({
+        from: mv.from,
+        to: mv.to,
+        ...(mv.promotion ? { promotion: mv.promotion } : {}),
+      });
+
+      if (sim.isCheckmate()) {
+        score += 10000;
+        return { mv, score };
+      }
+
+      const oppMoves = sim.moves({ verbose: true });
+      let maxRecapture = 0;
+      let oppHasMate = false;
+      for (const opp of oppMoves) {
+        if (opp.san.includes('#')) {
+          oppHasMate = true;
+          break;
+        }
+        if (opp.captured) {
+          const val = PIECE_VALUES[opp.captured] ?? 1;
+          if (val > maxRecapture) maxRecapture = val;
+        }
+      }
+
+      if (oppHasMate) {
+        score -= 9000;
+      } else {
+        score -= maxRecapture * 2.4;
+      }
+
+      return { mv, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored[0]?.mv ?? verboseMoves[0];
+  }
+
+  const scored = verboseMoves.map((mv) => ({
+    mv,
+    score: scoreMoveBase(mv) + Math.random() * 0.6,
+  }));
 
   scored.sort((a, b) => b.score - a.score);
   const topPool = scored.slice(0, Math.min(3, scored.length));
