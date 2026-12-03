@@ -30,6 +30,19 @@ namespace ChessApi.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<Guid?>("BlackPlayerId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<long>("BlackTimeRemainingMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ClockMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ConcurrencyVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
@@ -37,13 +50,203 @@ namespace ChessApi.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<DateTime?>("LastTurnStartedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("PlayerSide")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<string>("RoomCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("SidePreference")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)");
+
                     b.Property<string>("Status")
                         .IsRequired()
-                        .HasColumnType("longtext");
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<Guid?>("WhitePlayerId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<long>("WhiteTimeRemainingMs")
+                        .HasColumnType("bigint");
 
                     b.HasKey("Id");
 
-                    b.ToTable("Games");
+                    b.HasIndex("RoomCode")
+                        .IsUnique();
+
+                    b.HasIndex("Mode", "Status", "CreatedAt");
+
+                    b.ToTable("Games", (string)null);
+                });
+
+            modelBuilder.Entity("ChessApi.Domain.MoveRecord", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("From")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("varchar(4)");
+
+                    b.Property<int>("GameId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Notation")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<DateTime>("PlayedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid?>("PlayedByUserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("Ply")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ResultingFen")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("To")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("varchar(4)");
+
+                    b.Property<string>("Turn")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameId", "Ply")
+                        .IsUnique();
+
+                    b.ToTable("Moves", (string)null);
+                });
+
+            modelBuilder.Entity("ChessApi.Domain.User", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ClubHandle")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("varchar(512)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.ToTable("Users", (string)null);
+                });
+
+            modelBuilder.Entity("ChessApi.Domain.UserPreferences", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("DefaultBotLevel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<int>("DefaultClockMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("HandIndicator")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("HighContrast")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("ReducedMotion")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("ScreenReaderCues")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("ShowCoordinates")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("SoundEffects")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("UserPreferences", (string)null);
+                });
+
+            modelBuilder.Entity("ChessApi.Domain.MoveRecord", b =>
+                {
+                    b.HasOne("ChessApi.Domain.Game", null)
+                        .WithMany("MoveRecords")
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ChessApi.Domain.UserPreferences", b =>
+                {
+                    b.HasOne("ChessApi.Domain.User", null)
+                        .WithOne("Preferences")
+                        .HasForeignKey("ChessApi.Domain.UserPreferences", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ChessApi.Domain.Game", b =>
+                {
+                    b.Navigation("MoveRecords");
+                });
+
+            modelBuilder.Entity("ChessApi.Domain.User", b =>
+                {
+                    b.Navigation("Preferences");
                 });
 #pragma warning restore 612, 618
         }

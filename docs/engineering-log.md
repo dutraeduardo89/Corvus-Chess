@@ -14,6 +14,12 @@ Living record of tasks, architectural decisions, bugs found/fixed, and verificat
 
 ---
 
+### [2026-12-03] Tasks 3 & 4 — Auth, Preferences Sync, Concurrency, SignalR Multiplayer & RLS (`feat/backend-persistence-and-online-multiplayer`)
+- **Summary**:
+  - **Task 3**: Added `User`, `UserPreferences`, `MoveRecord`, `GameMode`, `ConcurrencyVersion` (`409 Conflict`), PBKDF2 hashing, HMAC-SHA256 JWT Bearer auth (`/api/auth/register`, `/api/auth/login`, `/api/auth/me`, `/api/profile/preferences`), EF Core migration `Task3And4AuthRoomsMovesConcurrency` applied to MySQL, and wired `/auth` and `/settings` with Guest fallback.
+  - **Task 4**: Added SignalR `/hubs/chess` (`ChessHub`), room endpoints (`/api/rooms`, `/api/rooms/{roomCode}/join`, `resign`, `draw`, `rematch`), server-authoritative clock deduction, EF Core global query filter RLS on `UserPreferences`, and participant/turn enforcement on `Online` matches; wired `/hub` and `ChessBoard3D.tsx` via `@microsoft/signalr`.
+- **Verification**: `dotnet build backend/ChessApi.csproj --no-restore`, `cd frontend && npx tsc --noEmit`, `cd frontend && npm run build` (0 errors).
+
 ### [2026-12-03] `/play`, `/auth`, `/settings` Refinements & Backend Side/Clock DDD Invariants
 - **Summary**:
   - Refined `/play` (`ChessBoard3D.tsx`): `Playing vs Computer` HUD, grouped `Undo`/`Pause`/`Restart`, `?` guide icon button, larger board with tighter spacing, stacked Black-over-White `Club Clock` with larger digits, and clean `Moves` panel (`Moves will appear here.`).

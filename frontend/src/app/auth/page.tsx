@@ -9,6 +9,7 @@ import {
   savePreferences,
   type CorvusPreferences,
 } from '@/lib/preferences';
+import { loginUser, registerUser, setAuthToken } from '@/lib/apiClient';
 
 type AuthTab = 'signin' | 'register';
 
@@ -20,6 +21,7 @@ export default function AuthPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -29,6 +31,7 @@ export default function AuthPage() {
   }, []);
 
   const handleGuestContinue = () => {
+    setAuthToken(null);
     const cleanName = displayName.trim() || 'Guest Player';
     const next: CorvusPreferences = {
       ...prefs,
@@ -44,7 +47,7 @@ export default function AuthPage() {
     setStatusMessage('Password recovery link sent if an account matches that email.');
   };
 
-  const handleOnlineSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleOnlineSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!email.trim() || !email.includes('@')) {
       setStatusMessage('Enter a valid email address.');
@@ -55,21 +58,45 @@ export default function AuthPage() {
       return;
     }
 
+    setIsSubmitting(true);
+    setStatusMessage(null);
     const cleanName = displayName.trim() || email.split('@')[0];
-    const next: CorvusPreferences = {
-      ...prefs,
-      displayName: cleanName,
-      handle: `@${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-      authMode: 'online',
-      networkMode: 'online',
-    };
-    savePreferences(next);
-    setPrefs(next);
-    setStatusMessage(
-      tab === 'register'
-        ? 'Account created locally. Online room access is ready.'
-        : 'Welcome back. Signed in for online rooms.'
-    );
+
+    try {
+      const res =
+        tab === 'register'
+          ? await registerUser(email.trim(), password, cleanName, prefs)
+          : await loginUser(email.trim(), password);
+
+      const next: CorvusPreferences = {
+        ...prefs,
+        displayName: res.user.displayName,
+        handle: res.user.clubHandle,
+        authMode: 'online',
+        networkMode: 'online',
+        defaultBotLevel: res.user.preferences.defaultBotLevel,
+        defaultClockMinutes: res.user.preferences.defaultClockMinutes,
+        showCoordinates: res.user.preferences.showCoordinates,
+        highContrast: res.user.preferences.highContrast,
+        reducedMotion: res.user.preferences.reducedMotion,
+        ariaAnnouncements: res.user.preferences.screenReaderCues,
+        showHandAnimation: res.user.preferences.handIndicator,
+        soundEffects: res.user.preferences.soundEffects,
+      };
+      savePreferences(next);
+      setPrefs(next);
+      setStatusMessage(
+        tab === 'register'
+          ? 'Account registered. Redirecting to Hub…'
+          : 'Signed in. Redirecting to Hub…'
+      );
+      router.push('/hub');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to reach Corvus server.';
+      setStatusMessage(`${msg} You can still Play as Guest offline.`);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -224,9 +251,14 @@ export default function AuthPage() {
               <div className="flex flex-col gap-2 pt-2">
                 <button
                   type="submit"
-                  className="w-full rounded-sm bg-[#281E15] px-4 py-2.5 text-xs font-bold text-[#F4EBD6] transition hover:bg-[#211A14] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A48753]"
+                  disabled={isSubmitting}
+                  className="w-full rounded-sm bg-[#281E15] px-4 py-2.5 text-xs font-bold text-[#F4EBD6] transition hover:bg-[#211A14] disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A48753]"
                 >
-                  {tab === 'register' ? 'Join the Club' : 'Enter the Club'}
+                  {isSubmitting
+                    ? 'Entering…'
+                    : tab === 'register'
+                      ? 'Join the Club'
+                      : 'Enter the Club'}
                 </button>
 
                 <button

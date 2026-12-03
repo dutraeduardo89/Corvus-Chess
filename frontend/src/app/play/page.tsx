@@ -42,10 +42,12 @@ function PlayView() {
   const guideOpen = searchParams.get('guide') === '1';
   const isOnline = searchParams.get('online') === '1';
   const roomCode = searchParams.get('room')?.trim() || undefined;
+  const rawGameId = Number(searchParams.get('gameId'));
+  const initialGameId = Number.isInteger(rawGameId) && rawGameId > 0 ? rawGameId : undefined;
 
   return (
     <ChessBoard3D
-      key={`${mode}-${level}-${playerSide}-${clockMinutes ?? 'default'}-${isOnline ? roomCode ?? 'online' : 'offline'}`}
+      key={`${mode}-${level}-${playerSide}-${clockMinutes ?? 'default'}-${initialGameId ?? (isOnline ? roomCode ?? 'online' : 'offline')}`}
       initialMode={mode}
       initialBotLevel={level}
       playerSide={playerSide}
@@ -53,6 +55,7 @@ function PlayView() {
       initialGuideOpen={guideOpen}
       isOnline={isOnline}
       roomCode={roomCode}
+      initialGameId={initialGameId}
     />
   );
 }

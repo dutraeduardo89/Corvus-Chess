@@ -13,6 +13,7 @@ import {
   type CorvusPreferences,
   type NetworkMode,
 } from '@/lib/preferences';
+import { createOnlineRoom, getAuthToken, joinOnlineRoom } from '@/lib/apiClient';
 
 type HubModeId = 'bot' | 'pvp' | 'free' | 'online' | 'guide';
 type SideChoice = 'w' | 'b' | 'random';
@@ -105,6 +106,7 @@ export default function HubPage() {
   const [clockChoice, setClockChoice] = useState<ClockChoice>('default');
   const [customMinutes, setCustomMinutes] = useState<string>('7');
   const [roomCode, setRoomCode] = useState<string>('');
+  const [roomError, setRoomError] = useState<string | null>(null);
   const [isGuideOpen, setIsGuideOpen] = useState<boolean>(false);
   const [loadingTarget, setLoadingTarget] = useState<{ url: string; message: string } | null>(null);
   const [prefs, setPrefs] = useState<CorvusPreferences>(DEFAULT_PREFERENCES);
@@ -165,7 +167,8 @@ export default function HubPage() {
     setLoadingTarget({ url, message });
   };
 
-  const handleLaunchActive = () => {
+  const handleLaunchActive = async () => {
+    setRoomError(null);
     const clockParam = resolveClockParam();
     const clockQuery = clockParam ? `&clock=${clockParam}` : '';
 
@@ -187,12 +190,29 @@ export default function HubPage() {
       return;
     }
     if (activeMode.id === 'online') {
-      const code = roomCode.trim().toUpperCase() || `CRV-${Math.floor(1000 + Math.random() * 9000)}`;
+      if (!getAuthToken()) {
+        setRoomError('Sign in first to create or join an authenticated online room.');
+        return;
+      }
+
+      const trimmedCode = roomCode.trim().toUpperCase();
+      const chosenMinutes = clockParam ? Number(clockParam) : prefs.defaultClockMinutes;
       if (!isOnline) handleNetworkToggle('online');
-      navigateWithLoader(
-        `/play?mode=pvp&online=1&room=${encodeURIComponent(code)}${clockQuery}`,
-        `Staging room ${code}…`
-      );
+
+      try {
+        const game = trimmedCode
+          ? await joinOnlineRoom(trimmedCode)
+          : await createOnlineRoom(undefined, sideChoice, chosenMinutes);
+
+        const assignedSide = game.playerSide.toLowerCase() === 'black' ? 'b' : 'w';
+        const code = game.roomCode ?? trimmedCode;
+        navigateWithLoader(
+          `/play?mode=pvp&online=1&gameId=${game.id}&room=${encodeURIComponent(code)}&side=${assignedSide}&clock=${game.clockMinutes}`,
+          trimmedCode ? `Joining room ${code}…` : `Opening room ${code}…`
+        );
+      } catch (err) {
+        setRoomError(err instanceof Error ? err.message : 'Could not connect to online room.');
+      }
       return;
     }
     setIsGuideOpen(true);
@@ -367,18 +387,25 @@ export default function HubPage() {
           )}
 
           {activeMode.id === 'online' && (
-            <div className="mt-4 flex w-full max-w-sm items-center gap-2">
-              <label htmlFor="hub-room-code" className="sr-only">
-                Room code
-              </label>
-              <input
-                id="hub-room-code"
-                type="text"
-                value={roomCode}
-                onChange={(e) => setRoomCode(e.target.value)}
-                placeholder="Room code (e.g. CRV-4092)"
-                className="min-w-0 flex-1 rounded-sm border border-[#473626]/80 bg-[#f7eed8] px-3 py-2 font-sans text-xs font-medium text-[#1a1410] placeholder:text-[#786141] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c99642]"
-              />
+            <div className="mt-4 space-y-2">
+              <div className="flex w-full max-w-sm items-center gap-2">
+                <label htmlFor="hub-room-code" className="sr-only">
+                  Room code
+                </label>
+                <input
+                  id="hub-room-code"
+                  type="text"
+                  value={roomCode}
+                  onChange={(e) => setRoomCode(e.target.value)}
+                  placeholder="Room code (e.g. CRV-4092)"
+                  className="min-w-0 flex-1 rounded-sm border border-[#473626]/80 bg-[#f7eed8] px-3 py-2 font-sans text-xs font-medium text-[#1a1410] placeholder:text-[#786141] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c99642]"
+                />
+              </div>
+              {roomError && (
+                <p role="alert" className="font-sans text-xs font-semibold text-[#7c2d12]">
+                  {roomError}
+                </p>
+              )}
             </div>
           )}
 

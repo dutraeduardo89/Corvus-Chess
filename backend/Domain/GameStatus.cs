@@ -8,6 +8,7 @@ public enum GameStatus
     Checkmate,
     Draw,
     Timeout,
+    Resigned,
 }
 
 public static class GameStatusParser
@@ -24,5 +25,5 @@ public static class GameStatusParser
     }
 
     public static bool IsTerminal(GameStatus status) =>
-        status is GameStatus.Checkmate or GameStatus.Draw or GameStatus.Timeout;
+        status is GameStatus.Checkmate or GameStatus.Draw or GameStatus.Timeout or GameStatus.Resigned;
 }

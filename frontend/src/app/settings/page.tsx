@@ -10,6 +10,7 @@ import {
   type ClockMinutes,
   type CorvusPreferences,
 } from '@/lib/preferences';
+import { fetchCurrentUser, syncPreferencesToApi } from '@/lib/apiClient';
 
 type SettingsSection = 'account' | 'general' | 'accessibility' | 'advanced';
 
@@ -73,7 +74,27 @@ export default function SettingsPage() {
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
   useEffect(() => {
-    setPrefs(loadPreferences());
+    const local = loadPreferences();
+    setPrefs(local);
+    void fetchCurrentUser().then((profile) => {
+      if (!profile) return;
+      const hydrated: CorvusPreferences = {
+        ...local,
+        displayName: profile.displayName,
+        handle: profile.clubHandle,
+        authMode: 'online',
+        defaultBotLevel: profile.preferences.defaultBotLevel,
+        defaultClockMinutes: profile.preferences.defaultClockMinutes,
+        showCoordinates: profile.preferences.showCoordinates,
+        highContrast: profile.preferences.highContrast,
+        reducedMotion: profile.preferences.reducedMotion,
+        ariaAnnouncements: profile.preferences.screenReaderCues,
+        showHandAnimation: profile.preferences.handIndicator,
+        soundEffects: profile.preferences.soundEffects,
+      };
+      setPrefs(hydrated);
+      savePreferences(hydrated);
+    });
   }, []);
 
   const updateAndPersist = (partial: Partial<CorvusPreferences>, message = 'Preferences saved.') => {
@@ -81,6 +102,9 @@ export default function SettingsPage() {
     setPrefs(next);
     savePreferences(next);
     setSavedBanner(message);
+    void syncPreferencesToApi(next).catch(() => {
+      // Keep local persistence when offline
+    });
   };
 
   const handleResetDefaults = () => {

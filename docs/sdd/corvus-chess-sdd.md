@@ -52,10 +52,10 @@ Corvus Chess is an **English-first**, 1930s vintage club chess platform built wi
   - [x] `Application` (`IMediator`, Commands & Queries, `IGameRepository`, `GameDto`)
   - [x] `Infrastructure` (`ChessDbContext`, `EfGameRepository`) & `Api` (`GameEndpoints`)
 - **Task 3 — Auth, User Profiles, Server Persistence & Concurrency**
-  - [ ] JWT / session authentication & `/auth` backend integration
-  - [ ] Persist user preferences & match history per user in MySQL
-  - [ ] Optimistic concurrency (`RowVersion`) + `Moves` table for multi-match concurrency
+  - [x] JWT Bearer authentication (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`) & Guest-to-Account preferences import
+  - [x] `Users`, `UserPreferences`, and `Moves` tables persisted in MySQL via EF Core migration `Task3And4AuthRoomsMovesConcurrency`
+  - [x] Optimistic concurrency (`ConcurrencyVersion`) returning `409 Conflict` on stale/duplicate move submissions
 - **Task 4 — Online Multiplayer, Real-Time Sync & Row-Level Security (RLS)**
-  - [ ] SignalR / WebSocket hub for real-time room sync (`/play?online=1&room=...`)
-  - [ ] Server-authoritative chess clock & legal-move enforcement
-  - [ ] Database / query-filter RLS policies isolating player matches
+  - [x] SignalR `/hubs/chess` (`JoinMatchGroup`, `SubmitMove`, `Resign`, `OfferDraw`, `AcceptDraw`, `RequestRematch`) + `POST /api/rooms` & `POST /api/rooms/{code}/join`
+  - [x] Server-authoritative chess clock deduction & turn ownership enforcement per move
+  - [x] EF Core global query filter RLS on `UserPreferences` + `EnsureParticipant` authorization on `Online` matches

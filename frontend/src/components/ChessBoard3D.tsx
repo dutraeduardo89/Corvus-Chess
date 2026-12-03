@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import * as signalR from '@microsoft/signalr';
 import { Chess, Square } from 'chess.js';
 import {
+  API_BASE_URL,
   chooseBotMove,
   computeGameStatus,
   createGameInApi,
@@ -19,6 +22,7 @@ import {
   loadPreferences,
   type CorvusPreferences,
 } from '@/lib/preferences';
+import { getAuthToken, type BackendGameDto } from '@/lib/apiClient';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
@@ -71,6 +75,7 @@ export interface ChessBoard3DProps {
   initialGuideOpen?: boolean;
   isOnline?: boolean;
   roomCode?: string;
+  initialGameId?: number;
 }
 
 export default function ChessBoard3D({
@@ -81,10 +86,14 @@ export default function ChessBoard3D({
   initialGuideOpen = false,
   isOnline = false,
   roomCode,
+  initialGameId,
 }: ChessBoard3DProps = {}) {
+  const router = useRouter();
   const chessRef = useRef(new Chess());
   const squareRefs = useRef<Partial<Record<Square, HTMLButtonElement | null>>>({});
-  const gameIdRef = useRef<number | null>(null);
+  const gameIdRef = useRef<number | null>(initialGameId ?? null);
+  const hubConnectionRef = useRef<signalR.HubConnection | null>(null);
+  const concurrencyVersionRef = useRef<number>(1);
   const modeRef = useRef<GameMode>(initialMode);
   const botLevelRef = useRef<BotLevel>(initialBotLevel);
   const botColor: 'w' | 'b' = playerSide === 'w' ? 'b' : 'w';
@@ -111,7 +120,9 @@ export default function ChessBoard3D({
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
-  const [gameId, setGameId] = useState<number | null>(null);
+  const [gameId, setGameId] = useState<number | null>(initialGameId ?? null);
+  const [drawOfferPending, setDrawOfferPending] = useState<boolean>(false);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
   const [isBotThinking, setIsBotThinking] = useState<boolean>(false);
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [canUndo, setCanUndo] = useState<boolean>(false);
@@ -252,6 +263,91 @@ export default function ChessBoard3D({
   }, []);
 
   useEffect(() => {
+    if (isOnline && initialGameId) {
+      const token = getAuthToken();
+      if (!token) {
+        setDbSyncState('offline');
+        setOnlineError('Sign in required for real-time online match.');
+        return;
+      }
+
+      const connection = new signalR.HubConnectionBuilder()
+        .withUrl(`${API_BASE_URL}/hubs/chess`, {
+          accessTokenFactory: () => getAuthToken() ?? '',
+        })
+        .withAutomaticReconnect()
+        .build();
+
+      hubConnectionRef.current = connection;
+
+      const applyRemoteGame = (dto: BackendGameDto) => {
+        concurrencyVersionRef.current = dto.concurrencyVersion;
+        gameIdRef.current = dto.id;
+        setGameId(dto.id);
+        setWhiteTimeMs(dto.whiteTimeRemainingMs);
+        setBlackTimeMs(dto.blackTimeRemainingMs);
+        setClockRunning(dto.status === 'Playing');
+        setDbSyncState('saved');
+        setOnlineError(null);
+
+        try {
+          chessRef.current.load(dto.fen);
+        } catch {
+          // Ignore malformed remote FEN
+        }
+
+        const moveNotations = dto.moves.map((m) => m.notation);
+        setTurn(chessRef.current.turn());
+        setHistory(moveNotations.length > 0 ? moveNotations : chessRef.current.history());
+        setBoardRevision((r) => r + 1);
+
+        const last = dto.moves[dto.moves.length - 1];
+        if (last) {
+          setLastMove({ from: last.from as Square, to: last.to as Square });
+        }
+
+        if (dto.status === 'Waiting') {
+          setStatusBanner(`Waiting for opponent · Room ${dto.roomCode ?? roomCode ?? ''}`);
+        } else if (dto.status === 'Resigned') {
+          setStatusBanner('Match ended by resignation');
+        } else if (dto.status === 'Timeout') {
+          setStatusBanner('Time expired');
+        } else if (dto.status === 'Draw') {
+          setStatusBanner('Draw');
+        } else if (dto.status === 'Checkmate') {
+          const winner = chessRef.current.turn() === 'w' ? 'Black' : 'White';
+          setStatusBanner(`Checkmate — ${winner} wins`);
+        } else if (dto.status === 'Check') {
+          const side = chessRef.current.turn() === 'w' ? 'White' : 'Black';
+          setStatusBanner(`Check on ${side}`);
+        } else {
+          setStatusBanner(null);
+        }
+      };
+
+      connection.on('GameUpdated', applyRemoteGame);
+      connection.on('DrawOffered', () => setDrawOfferPending(true));
+      connection.on('RematchCreated', (rematch: BackendGameDto) => {
+        const nextSide = rematch.playerSide.toLowerCase() === 'black' ? 'b' : 'w';
+        router.push(
+          `/play?mode=pvp&online=1&gameId=${rematch.id}&room=${encodeURIComponent(rematch.roomCode ?? '')}&side=${nextSide}&clock=${rematch.clockMinutes}`
+        );
+      });
+
+      connection
+        .start()
+        .then(() => connection.invoke('JoinMatchGroup', initialGameId))
+        .catch((err) => {
+          setDbSyncState('offline');
+          setOnlineError(err instanceof Error ? err.message : 'Unable to connect to match hub.');
+        });
+
+      return () => {
+        hubConnectionRef.current = null;
+        void connection.stop();
+      };
+    }
+
     let cancelled = false;
 
     const initGame = async () => {
@@ -276,7 +372,7 @@ export default function ChessBoard3D({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isOnline, initialGameId, roomCode, router]);
 
   useEffect(() => {
     timeoutWinnerRef.current = timeoutWinner;
@@ -400,6 +496,22 @@ export default function ChessBoard3D({
     void persistGame(chess.fen(), computeGameStatus(chess));
   }, [persistGame, syncHud, updatePendingPromotion]);
 
+  const submitOnlineMove = useCallback(
+    (from: Square, to: Square, resultingFen: string, notation: string, nextStatus: string) => {
+      const conn = hubConnectionRef.current;
+      const gId = gameIdRef.current;
+      if (!conn || !gId) return;
+
+      void conn
+        .invoke('SubmitMove', gId, from, to, resultingFen, notation, nextStatus, concurrencyVersionRef.current)
+        .catch((err) => {
+          setOnlineError(err instanceof Error ? err.message : 'Move rejected by server.');
+          void conn.invoke('JoinMatchGroup', gId);
+        });
+    },
+    []
+  );
+
   const handleSelectPromotion = useCallback(
     (promotion: PromotionPiece) => {
       const pending = pendingPromotionRef.current;
@@ -407,6 +519,7 @@ export default function ChessBoard3D({
 
       updatePendingPromotion(null);
       const chess = chessRef.current;
+      let moveSan = `${pending.from}-${pending.to}`;
       try {
         const moved = chess.move({
           from: pending.from,
@@ -414,6 +527,7 @@ export default function ChessBoard3D({
           promotion,
         });
         if (!moved) return;
+        moveSan = moved.san;
       } catch {
         return;
       }
@@ -426,9 +540,14 @@ export default function ChessBoard3D({
         setClockRunning(true);
       }
       triggerHandAnimation(pending.from, pending.to, false);
-      void persistGame(chess.fen(), computeGameStatus(chess));
+      const status = computeGameStatus(chess);
+      if (isOnline && gameIdRef.current) {
+        submitOnlineMove(pending.from, pending.to, chess.fen(), moveSan, status);
+      } else {
+        void persistGame(chess.fen(), status);
+      }
     },
-    [persistGame, syncHud, triggerHandAnimation, updatePendingPromotion]
+    [isOnline, persistGame, submitOnlineMove, syncHud, triggerHandAnimation, updatePendingPromotion]
   );
 
   const handleCancelPromotion = useCallback(() => {
@@ -583,6 +702,7 @@ export default function ChessBoard3D({
       return;
     }
     if (modeRef.current === 'bot' && chessRef.current.turn() === botColorRef.current) return;
+    if (isOnline && chessRef.current.turn() !== playerSide) return;
 
     const chess = chessRef.current;
 
@@ -610,7 +730,12 @@ export default function ChessBoard3D({
             syncHud();
             setClockRunning(true);
             triggerHandAnimation(matchingMove.from, matchingMove.to, false);
-            void persistGame(chess.fen(), computeGameStatus(chess));
+            const status = computeGameStatus(chess);
+            if (isOnline && gameIdRef.current) {
+              submitOnlineMove(matchingMove.from, matchingMove.to, chess.fen(), moved.san, status);
+            } else {
+              void persistGame(chess.fen(), status);
+            }
             return;
           }
         } catch {
@@ -674,7 +799,7 @@ export default function ChessBoard3D({
   const boardGrid = chess.board();
   const legalDestSet = new Set(legalMoves.map((m) => m.to));
   const kingInCheckColor = chess.inCheck() ? chess.turn() : null;
-  const isFlipped = mode === 'bot' && playerSide === 'b';
+  const isFlipped = (mode === 'bot' || isOnline) && playerSide === 'b';
   const displayRanks = isFlipped ? [...RANKS].reverse() : RANKS;
   const displayFiles = isFlipped ? [...FILES].reverse() : FILES;
 
@@ -794,16 +919,18 @@ export default function ChessBoard3D({
         <span aria-hidden="true" className="h-4 w-px bg-[#473626]" />
 
         <div className="flex items-center gap-1.5 font-sans text-xs">
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={!canUndo || isPaused || isBotThinking || Boolean(pendingPromotion) || timeoutWinner !== null}
-            aria-label="Undo move (shortcut Ctrl+Z)"
-            title="Undo move (Ctrl+Z)"
-            className="rounded-sm px-2.5 py-1 font-semibold text-[#d8c59e] transition hover:bg-[#2c2016] hover:text-[#efe3c6] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
-          >
-            Undo
-          </button>
+          {!isOnline && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={!canUndo || isPaused || isBotThinking || Boolean(pendingPromotion) || timeoutWinner !== null}
+              aria-label="Undo move (shortcut Ctrl+Z)"
+              title="Undo move (Ctrl+Z)"
+              className="rounded-sm px-2.5 py-1 font-semibold text-[#d8c59e] transition hover:bg-[#2c2016] hover:text-[#efe3c6] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+            >
+              Undo
+            </button>
+          )}
 
           <button
             type="button"
@@ -816,14 +943,47 @@ export default function ChessBoard3D({
             Pause
           </button>
 
-          <button
-            type="button"
-            onClick={handleReset}
-            aria-label="Restart match"
-            className="rounded-sm border border-[#1a1410] bg-[#c99642] px-3 py-1 font-bold text-[#1a1410] transition hover:bg-[#e2b45d] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
-          >
-            Restart
-          </button>
+          {isOnline ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const gId = gameIdRef.current;
+                  if (gId && hubConnectionRef.current) {
+                    void hubConnectionRef.current.invoke('Resign', gId);
+                  }
+                }}
+                className="rounded-sm border border-[#473626] bg-[#2c2016] px-2.5 py-1 font-semibold text-[#efe3c6] transition hover:border-[#c99642] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+              >
+                Resign
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const gId = gameIdRef.current;
+                  if (!gId || !hubConnectionRef.current) return;
+                  if (drawOfferPending) {
+                    setDrawOfferPending(false);
+                    void hubConnectionRef.current.invoke('AcceptDraw', gId);
+                  } else {
+                    void hubConnectionRef.current.invoke('OfferDraw', gId);
+                  }
+                }}
+                className="rounded-sm border border-[#1a1410] bg-[#c99642] px-2.5 py-1 font-bold text-[#1a1410] transition hover:bg-[#e2b45d] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+              >
+                {drawOfferPending ? 'Accept Draw' : 'Draw'}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={handleReset}
+              aria-label="Restart match"
+              className="rounded-sm border border-[#1a1410] bg-[#c99642] px-3 py-1 font-bold text-[#1a1410] transition hover:bg-[#e2b45d] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+            >
+              Restart
+            </button>
+          )}
 
           <button
             type="button"
@@ -839,7 +999,16 @@ export default function ChessBoard3D({
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center gap-5 px-4 py-4 lg:flex-row lg:items-start lg:py-5">
+      {onlineError && (
+        <div
+          role="alert"
+          className="mx-auto mt-2 max-w-md rounded-sm border border-[#c99642]/60 bg-[#2c2016] px-4 py-1.5 font-sans text-xs text-[#e2b45d]"
+        >
+          {onlineError}
+        </div>
+      )}
+
+      <div className="mx-auto flex w-full max-w-[54rem] flex-1 flex-col items-center justify-center gap-4 px-4 py-4 lg:flex-row lg:items-start lg:py-5">
         <section
           aria-label="Vintage 2D chess board"
           className="flex flex-col items-center justify-center"
