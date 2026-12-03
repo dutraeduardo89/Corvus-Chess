@@ -1,26 +1,40 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --corvus-ink: #140f0b;
+  --corvus-walnut: #1f1711;
+  --corvus-mahogany: #2c2016;
+  --corvus-border: #473626;
+  --corvus-parchment: #efe3c6;
+  --corvus-cream: #d8c59e;
+  --corvus-muted: #a48e6c;
+  --corvus-gold: #c99642;
+  --corvus-gold-bright: #e2b45d;
+  --corvus-tweed: #595b48;
+  --background: #140f0b;
+  --foreground: #efe3c6;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-corvus-ink: var(--corvus-ink);
+  --color-corvus-walnut: var(--corvus-walnut);
+  --color-corvus-mahogany: var(--corvus-mahogany);
+  --color-corvus-border: var(--corvus-border);
+  --color-corvus-parchment: var(--corvus-parchment);
+  --color-corvus-cream: var(--corvus-cream);
+  --color-corvus-muted: var(--corvus-muted);
+  --color-corvus-gold: var(--corvus-gold);
+  --color-corvus-gold-bright: var(--corvus-gold-bright);
+  --color-corvus-tweed: var(--corvus-tweed);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-serif: var(--font-vintage-serif), Georgia, "Times New Roman", serif;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--corvus-ink);
+  color: var(--corvus-parchment);
+  font-family: var(--font-vintage-serif), Georgia, "Times New Roman", serif;
 }

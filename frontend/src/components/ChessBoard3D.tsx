@@ -1,602 +1,682 @@
-﻿'use client';
+'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Chess, Square } from 'chess.js';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  chooseBotMove,
+  computeGameStatus,
+  createGameInApi,
+  movePieceFreely,
+  updateGameInApi,
+  type BotLevel,
+  type GameMode,
+} from './chessModes';
+import ChessGuideDrawer from './ChessGuideDrawer';
+import VintagePieceSvg from './VintagePieceSvg';
+import {
+  DEFAULT_PREFERENCES,
+  loadPreferences,
+  type CorvusPreferences,
+} from '@/lib/preferences';
 
-const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
+const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
+const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
 
-function coordsToSquare(col: number, row: number): Square {
-  return `${files[col]}${8 - row}` as Square;
+type PromotionPiece = 'q' | 'r' | 'b' | 'n';
+type PendingPromotion = { from: Square; to: Square; color: 'w' | 'b' };
+
+const PROMOTION_OPTIONS: ReadonlyArray<{
+  piece: PromotionPiece;
+  label: string;
+}> = [
+  { piece: 'q', label: 'Queen' },
+  { piece: 'r', label: 'Rook' },
+  { piece: 'b', label: 'Bishop' },
+  { piece: 'n', label: 'Knight' },
+];
+
+const PIECE_NAMES: Record<string, string> = {
+  k: 'King',
+  q: 'Queen',
+  r: 'Rook',
+  b: 'Bishop',
+  n: 'Knight',
+  p: 'Pawn',
+};
+
+const INITIAL_CLOCK_MS = 5 * 60 * 1000;
+
+function formatClock(ms: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-function createContactShadowTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-
-  const grad = ctx.createRadialGradient(
-    size / 2,
-    size / 2,
-    size * 0.08,
-    size / 2,
-    size / 2,
-    size * 0.48
-  );
-  grad.addColorStop(0, 'rgba(15, 23, 42, 0.72)');
-  grad.addColorStop(0.55, 'rgba(15, 23, 42, 0.34)');
-  grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.needsUpdate = true;
-  return tex;
+interface HandAnimState {
+  id: number;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  isBot: boolean;
 }
 
-function createLathePiece(
-  points: Array<[number, number]>,
-  material: THREE.Material,
-  segments = 24
-): THREE.Group {
-  const group = new THREE.Group();
-  const vecs = points.map(([x, y]) => new THREE.Vector2(x, y));
-  const geo = new THREE.LatheGeometry(vecs, segments);
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  group.add(mesh);
-  return group;
+export interface ChessBoard3DProps {
+  initialMode?: GameMode;
+  initialBotLevel?: BotLevel;
+  playerSide?: 'w' | 'b';
+  initialClockMinutes?: number;
+  initialGuideOpen?: boolean;
+  isOnline?: boolean;
+  roomCode?: string;
 }
 
-function addPart(
-  parent: THREE.Group,
-  geo: THREE.BufferGeometry,
-  material: THREE.Material,
-  pos: [number, number, number],
-  rot: [number, number, number] = [0, 0, 0]
-) {
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.position.set(...pos);
-  mesh.rotation.set(...rot);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  parent.add(mesh);
-}
-
-function buildSculptedPiece(pieceType: string, material: THREE.Material): THREE.Group {
-  switch (pieceType) {
-    case 'p': {
-      const pawn = createLathePiece(
-        [
-          [0.0, 0.0],
-          [0.32, 0.0],
-          [0.32, 0.07],
-          [0.25, 0.13],
-          [0.14, 0.28],
-          [0.12, 0.42],
-          [0.18, 0.46],
-          [0.12, 0.5],
-          [0.0, 0.52],
-        ],
-        material
-      );
-      addPart(pawn, new THREE.SphereGeometry(0.16, 18, 14), material, [0, 0.62, 0]);
-      return pawn;
-    }
-    case 'r': {
-      const rook = createLathePiece(
-        [
-          [0.0, 0.0],
-          [0.34, 0.0],
-          [0.34, 0.08],
-          [0.27, 0.15],
-          [0.22, 0.62],
-          [0.28, 0.68],
-          [0.28, 0.76],
-          [0.0, 0.76],
-        ],
-        material,
-        20
-      );
-      for (let i = 0; i < 4; i++) {
-        const angle = (i * Math.PI) / 2;
-        addPart(
-          rook,
-          new THREE.BoxGeometry(0.13, 0.12, 0.11),
-          material,
-          [Math.cos(angle) * 0.2, 0.82, Math.sin(angle) * 0.2],
-          [0, -angle, 0]
-        );
-      }
-      return rook;
-    }
-    case 'n': {
-      const knight = createLathePiece(
-        [
-          [0.0, 0.0],
-          [0.34, 0.0],
-          [0.34, 0.08],
-          [0.26, 0.16],
-          [0.21, 0.24],
-          [0.0, 0.24],
-        ],
-        material
-      );
-      addPart(knight, new THREE.BoxGeometry(0.2, 0.42, 0.26), material, [0, 0.4, 0.02], [0.28, 0, 0]);
-      addPart(knight, new THREE.BoxGeometry(0.19, 0.22, 0.34), material, [0, 0.66, 0.11], [0.45, 0, 0]);
-      addPart(knight, new THREE.BoxGeometry(0.16, 0.14, 0.2), material, [0, 0.58, 0.24], [0.2, 0, 0]);
-      [-0.06, 0.06].forEach((xOff) => {
-        addPart(
-          knight,
-          new THREE.ConeGeometry(0.045, 0.13, 10),
-          material,
-          [xOff, 0.82, 0.04],
-          [0.15, 0, 0]
-        );
-      });
-      return knight;
-    }
-    case 'b': {
-      const bishop = createLathePiece(
-        [
-          [0.0, 0.0],
-          [0.33, 0.0],
-          [0.33, 0.08],
-          [0.25, 0.16],
-          [0.14, 0.58],
-          [0.21, 0.63],
-          [0.15, 0.68],
-          [0.22, 0.82],
-          [0.11, 0.96],
-          [0.0, 1.0],
-        ],
-        material
-      );
-      addPart(bishop, new THREE.SphereGeometry(0.065, 14, 12), material, [0, 1.05, 0]);
-      return bishop;
-    }
-    case 'q': {
-      const queen = createLathePiece(
-        [
-          [0.0, 0.0],
-          [0.36, 0.0],
-          [0.36, 0.08],
-          [0.27, 0.17],
-          [0.15, 0.72],
-          [0.22, 0.78],
-          [0.16, 0.84],
-          [0.27, 1.02],
-          [0.2, 1.08],
-          [0.0, 1.08],
-        ],
-        material
-      );
-      addPart(queen, new THREE.SphereGeometry(0.085, 14, 12), material, [0, 1.15, 0]);
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI * 2) / 8;
-        addPart(
-          queen,
-          new THREE.ConeGeometry(0.035, 0.11, 8),
-          material,
-          [Math.cos(a) * 0.21, 1.11, Math.sin(a) * 0.21]
-        );
-      }
-      return queen;
-    }
-    case 'k':
-    default: {
-      const king = createLathePiece(
-        [
-          [0.0, 0.0],
-          [0.37, 0.0],
-          [0.37, 0.09],
-          [0.28, 0.18],
-          [0.16, 0.78],
-          [0.24, 0.84],
-          [0.17, 0.9],
-          [0.25, 1.04],
-          [0.18, 1.12],
-          [0.0, 1.12],
-        ],
-        material
-      );
-      addPart(king, new THREE.BoxGeometry(0.06, 0.24, 0.06), material, [0, 1.24, 0]);
-      addPart(king, new THREE.BoxGeometry(0.18, 0.06, 0.06), material, [0, 1.27, 0]);
-      return king;
-    }
-  }
-}
-
-export default function ChessBoard3D() {
-  const mountRef = useRef<HTMLDivElement>(null);
+export default function ChessBoard3D({
+  initialMode = 'bot',
+  initialBotLevel = 'medium',
+  playerSide = 'w',
+  initialClockMinutes,
+  initialGuideOpen = false,
+  isOnline = false,
+  roomCode,
+}: ChessBoard3DProps = {}) {
   const chessRef = useRef(new Chess());
-  const selectedSquareRef = useRef<Square | null>(null);
-  const legalMovesRef = useRef<Array<{ from: Square; to: Square; promotion?: 'q' }>>([]);
-  const syncPiecesRef = useRef<() => void>(() => {});
-  const updateHighlightsRef = useRef<() => void>(() => {});
+  const squareRefs = useRef<Partial<Record<Square, HTMLButtonElement | null>>>({});
+  const gameIdRef = useRef<number | null>(null);
+  const modeRef = useRef<GameMode>(initialMode);
+  const botLevelRef = useRef<BotLevel>(initialBotLevel);
+  const botColor: 'w' | 'b' = playerSide === 'w' ? 'b' : 'w';
+  const botColorRef = useRef<'w' | 'b'>(botColor);
+  const isBotThinkingRef = useRef<boolean>(false);
+  const pendingPromotionRef = useRef<PendingPromotion | null>(null);
+  const freeSnapshotsRef = useRef<Array<{ fen: string; label: string }>>([]);
+  const timeoutWinnerRef = useRef<'w' | 'b' | null>(null);
+  const isPausedRef = useRef<boolean>(false);
+  const handAnimRafRef = useRef<number | null>(null);
+  const handAnimTimerRef = useRef<number | null>(null);
 
+  const mode = initialMode;
+  const botLevel = initialBotLevel;
+  const initialClockMs =
+    initialClockMinutes !== undefined ? initialClockMinutes * 60 * 1000 : INITIAL_CLOCK_MS;
+
+  const [prefs, setPrefs] = useState<CorvusPreferences>(DEFAULT_PREFERENCES);
   const [turn, setTurn] = useState<'w' | 'b'>('w');
+  const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+  const [legalMoves, setLegalMoves] = useState<
+    Array<{ from: Square; to: Square; isPromotion: boolean }>
+  >([]);
+  const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
+  const [gameId, setGameId] = useState<number | null>(null);
+  const [isBotThinking, setIsBotThinking] = useState<boolean>(false);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [canUndo, setCanUndo] = useState<boolean>(false);
+  const [freeMoveCount, setFreeMoveCount] = useState<number>(0);
+  const [dbSyncState, setDbSyncState] = useState<'idle' | 'saving' | 'saved' | 'offline'>('idle');
+  const [boardRevision, setBoardRevision] = useState<number>(0);
+  const [isGuideOpen, setIsGuideOpen] = useState<boolean>(initialGuideOpen);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [whiteTimeMs, setWhiteTimeMs] = useState<number>(initialClockMs);
+  const [blackTimeMs, setBlackTimeMs] = useState<number>(initialClockMs);
+  const [clockRunning, setClockRunning] = useState<boolean>(false);
+  const [timeoutWinner, setTimeoutWinner] = useState<'w' | 'b' | null>(null);
+  const [handAnim, setHandAnim] = useState<HandAnimState | null>(null);
+  const [handMoved, setHandMoved] = useState<boolean>(false);
 
-  const syncHud = () => {
+  useEffect(() => {
+    const loaded = loadPreferences();
+    setPrefs(loaded);
+    const resolvedMs = (initialClockMinutes ?? loaded.defaultClockMinutes) * 60 * 1000;
+    setWhiteTimeMs(resolvedMs);
+    setBlackTimeMs(resolvedMs);
+  }, [initialClockMinutes]);
+
+  useEffect(() => {
+    isPausedRef.current = isPaused;
+  }, [isPaused]);
+
+  useEffect(() => {
+    modeRef.current = initialMode;
+    botLevelRef.current = initialBotLevel;
+    botColorRef.current = playerSide === 'w' ? 'b' : 'w';
+  }, [initialMode, initialBotLevel, playerSide]);
+
+  const updatePendingPromotion = useCallback((next: PendingPromotion | null) => {
+    pendingPromotionRef.current = next;
+    setPendingPromotion(next);
+  }, []);
+
+  const persistGame = useCallback(async (fen: string, status: string) => {
+    setDbSyncState('saving');
+    try {
+      let id = gameIdRef.current;
+      if (id === null) {
+        const created = await createGameInApi();
+        if (!created) {
+          setDbSyncState('offline');
+          return;
+        }
+        id = created.id;
+        gameIdRef.current = id;
+        setGameId(id);
+      }
+
+      const ok = await updateGameInApi(id, fen, status);
+      setDbSyncState(ok ? 'saved' : 'offline');
+    } catch {
+      setDbSyncState('offline');
+    }
+  }, []);
+
+  const triggerHandAnimation = useCallback(
+    (from: Square, to: Square, isBot = false) => {
+      if (!prefs.showHandAnimation || prefs.reducedMotion) return;
+      const fromEl = squareRefs.current[from];
+      const toEl = squareRefs.current[to];
+      if (!fromEl || !toEl) return;
+
+      const fromRect = fromEl.getBoundingClientRect();
+      const toRect = toEl.getBoundingClientRect();
+
+      if (handAnimRafRef.current !== null) {
+        cancelAnimationFrame(handAnimRafRef.current);
+        handAnimRafRef.current = null;
+      }
+      if (handAnimTimerRef.current !== null) {
+        window.clearTimeout(handAnimTimerRef.current);
+        handAnimTimerRef.current = null;
+      }
+
+      setHandMoved(false);
+      setHandAnim({
+        id: Date.now(),
+        fromX: fromRect.left + fromRect.width / 2,
+        fromY: fromRect.top + fromRect.height / 2,
+        toX: toRect.left + toRect.width / 2,
+        toY: toRect.top + toRect.height / 2,
+        isBot,
+      });
+
+      handAnimRafRef.current = requestAnimationFrame(() => {
+        setHandMoved(true);
+        handAnimRafRef.current = null;
+      });
+
+      handAnimTimerRef.current = window.setTimeout(() => {
+        setHandAnim(null);
+        setHandMoved(false);
+        handAnimTimerRef.current = null;
+      }, 640);
+    },
+    [prefs.showHandAnimation, prefs.reducedMotion]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (handAnimRafRef.current !== null) cancelAnimationFrame(handAnimRafRef.current);
+      if (handAnimTimerRef.current !== null) window.clearTimeout(handAnimTimerRef.current);
+    };
+  }, []);
+
+  const syncHud = useCallback(() => {
     const chess = chessRef.current;
     setTurn(chess.turn());
     setHistory(chess.history());
+    setBoardRevision((r) => r + 1);
+    setCanUndo(
+      modeRef.current === 'free'
+        ? freeSnapshotsRef.current.length > 0
+        : chess.history().length > 0
+    );
+
+    if (modeRef.current === 'free') {
+      setStatusBanner(null);
+      return;
+    }
 
     if (chess.isCheckmate()) {
-      const winner = chess.turn() === 'w' ? 'Pretas' : 'Brancas';
-      setStatusBanner(`Xeque-mate! Vitória das ${winner}`);
+      const winner = chess.turn() === 'w' ? 'Black' : 'White';
+      setStatusBanner(`Checkmate — ${winner} wins`);
     } else if (chess.isDraw()) {
-      setStatusBanner('Empate!');
+      setStatusBanner('Draw');
     } else if (chess.isCheck()) {
-      const side = chess.turn() === 'w' ? 'Brancas' : 'Pretas';
-      setStatusBanner(`Xeque sobre as ${side}!`);
+      const side = chess.turn() === 'w' ? 'White' : 'Black';
+      setStatusBanner(`Check on ${side}`);
     } else {
       setStatusBanner(null);
     }
-  };
-
-  const handleReset = () => {
-    chessRef.current.reset();
-    selectedSquareRef.current = null;
-    legalMovesRef.current = [];
-    updateHighlightsRef.current();
-    syncPiecesRef.current();
-    syncHud();
-  };
+  }, []);
 
   useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
+    let cancelled = false;
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x12151a);
-
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
-
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
-    camera.position.set(0, 11.2, 11.2);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.appendChild(renderer.domElement);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.target.set(0, 0, 0);
-    controls.maxPolarAngle = Math.PI / 2 - 0.06;
-    controls.minDistance = 6;
-    controls.maxDistance = 24;
-
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.45;
-
-    scene.add(new THREE.AmbientLight(0xdbeafe, 0.25));
-
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 2.2);
-    keyLight.position.set(7.5, 11.5, 6.5);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 35;
-    const d = 6.5;
-    keyLight.shadow.camera.left = -d;
-    keyLight.shadow.camera.right = d;
-    keyLight.shadow.camera.top = d;
-    keyLight.shadow.camera.bottom = -d;
-    scene.add(keyLight);
-
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.55);
-    rimLight.position.set(-7, 6, -6);
-    scene.add(rimLight);
-
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.5, metalness: 0.2 });
-    const frameMesh = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.22, 8.6), frameMat);
-    frameMesh.position.y = -0.14;
-    frameMesh.receiveShadow = true;
-    scene.add(frameMesh);
-
-    const boardGroup = new THREE.Group();
-    const whiteSquareMat = new THREE.MeshStandardMaterial({ color: 0xe6e4c8, roughness: 0.65 });
-    const blackSquareMat = new THREE.MeshStandardMaterial({ color: 0x6b8e4e, roughness: 0.65 });
-    const selectedSquareMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 });
-    const legalSquareMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.35 });
-    const squares: THREE.Mesh[] = [];
-
-    for (let row = 0; row < 8; row++) {
-      for (let col = 0; col < 8; col++) {
-        const isWhite = (row + col) % 2 === 0;
-        const baseMat = isWhite ? whiteSquareMat : blackSquareMat;
-        const sqName = coordsToSquare(col, row);
-        const square = new THREE.Mesh(new THREE.BoxGeometry(1, 0.14, 1), baseMat);
-        square.position.set(col - 3.5, -0.07, row - 3.5);
-        square.receiveShadow = true;
-        square.userData = { square: sqName, baseMat };
-        boardGroup.add(square);
-        squares.push(square);
-      }
-    }
-    scene.add(boardGroup);
-
-    const piecesGroup = new THREE.Group();
-    scene.add(piecesGroup);
-
-    const contactShadowTex = createContactShadowTexture();
-    const contactShadowMat = new THREE.MeshBasicMaterial({
-      map: contactShadowTex,
-      transparent: true,
-      depthWrite: false,
-      opacity: 0.9,
-    });
-    const shadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
-
-    const matWhitePiece = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      roughness: 0.32,
-      metalness: 0.05,
-    });
-    const matBlackPiece = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.32,
-      metalness: 0.15,
-    });
-
-    const templates = new Map<string, THREE.Object3D>();
-    (['p', 'r', 'n', 'b', 'q', 'k'] as const).forEach((code) => {
-      templates.set('w' + code, buildSculptedPiece(code, matWhitePiece));
-      templates.set('b' + code, buildSculptedPiece(code, matBlackPiece));
-    });
-
-    const updateHighlights = () => {
-      const selSq = selectedSquareRef.current;
-      const destSet = new Set(legalMovesRef.current.map((m) => m.to));
-
-      squares.forEach((sq) => {
-        const { square: sqName, baseMat } = sq.userData as {
-          square: Square;
-          baseMat: THREE.Material;
-        };
-        if (sqName === selSq) {
-          sq.material = selectedSquareMat;
-        } else if (destSet.has(sqName)) {
-          sq.material = legalSquareMat;
+    const initGame = async () => {
+      try {
+        const created = await createGameInApi();
+        if (cancelled) return;
+        if (created) {
+          gameIdRef.current = created.id;
+          setGameId(created.id);
+          setDbSyncState('saved');
         } else {
-          sq.material = baseMat;
+          setDbSyncState('offline');
         }
+      } catch {
+        if (!cancelled) {
+          setDbSyncState('offline');
+        }
+      }
+    };
+
+    void initGame();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    timeoutWinnerRef.current = timeoutWinner;
+  }, [timeoutWinner]);
+
+  useEffect(() => {
+    if (
+      mode === 'free' ||
+      isPaused ||
+      !clockRunning ||
+      timeoutWinner !== null ||
+      pendingPromotion !== null ||
+      chessRef.current.isGameOver()
+    ) {
+      return;
+    }
+
+    let lastTick = Date.now();
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const delta = now - lastTick;
+      lastTick = now;
+
+      if (turn === 'w') {
+        setWhiteTimeMs((prev) => {
+          const next = Math.max(0, prev - delta);
+          if (next === 0) {
+            timeoutWinnerRef.current = 'b';
+            setTimeoutWinner('b');
+            setClockRunning(false);
+            setStatusBanner('Time expired — Black wins');
+          }
+          return next;
+        });
+      } else {
+        setBlackTimeMs((prev) => {
+          const next = Math.max(0, prev - delta);
+          if (next === 0) {
+            timeoutWinnerRef.current = 'w';
+            setTimeoutWinner('w');
+            setClockRunning(false);
+            setStatusBanner('Time expired — White wins');
+          }
+          return next;
+        });
+      }
+    }, 200);
+
+    return () => window.clearInterval(timer);
+  }, [mode, isPaused, clockRunning, turn, timeoutWinner, pendingPromotion]);
+
+  const handleReset = useCallback(() => {
+    chessRef.current.reset();
+    setSelectedSquare(null);
+    setLegalMoves([]);
+    setLastMove(null);
+    freeSnapshotsRef.current = [];
+    setFreeMoveCount(0);
+    updatePendingPromotion(null);
+    isBotThinkingRef.current = false;
+    setIsBotThinking(false);
+    setIsPaused(false);
+    const resetMs = (initialClockMinutes ?? prefs.defaultClockMinutes) * 60 * 1000;
+    setWhiteTimeMs(resetMs);
+    setBlackTimeMs(resetMs);
+    setClockRunning(false);
+    timeoutWinnerRef.current = null;
+    setTimeoutWinner(null);
+    setHandAnim(null);
+    setHandMoved(false);
+    syncHud();
+
+    gameIdRef.current = null;
+    setGameId(null);
+    setDbSyncState('saving');
+    void createGameInApi()
+      .then((created) => {
+        if (created) {
+          gameIdRef.current = created.id;
+          setGameId(created.id);
+          setDbSyncState('saved');
+        } else {
+          setDbSyncState('offline');
+        }
+      })
+      .catch(() => {
+        setDbSyncState('offline');
       });
-    };
-    updateHighlightsRef.current = updateHighlights;
+  }, [initialClockMinutes, prefs.defaultClockMinutes, syncHud, updatePendingPromotion]);
 
-    let requestRender = () => {};
-    const pieceMeshesBySquare = new Map<string, THREE.Group>();
+  const handleUndo = useCallback(() => {
+    if (isBotThinkingRef.current || isPausedRef.current) return;
 
-    const syncPiecesFromBoard = () => {
-      const board = chessRef.current.board();
-      const selSq = selectedSquareRef.current;
-      const activeKeys = new Set<string>();
+    const chess = chessRef.current;
+    setSelectedSquare(null);
+    setLegalMoves([]);
+    setLastMove(null);
+    updatePendingPromotion(null);
 
-      for (let row = 0; row < 8; row++) {
-        for (let col = 0; col < 8; col++) {
-          const piece = board[row][col];
-          if (!piece) continue;
+    if (modeRef.current === 'free') {
+      const snapshot = freeSnapshotsRef.current.pop();
+      if (!snapshot) return;
+      chess.load(snapshot.fen);
+      setFreeMoveCount(freeSnapshotsRef.current.length);
+      syncHud();
+      void persistGame(chess.fen(), 'Playing');
+      return;
+    }
 
-          const sqName = coordsToSquare(col, row);
-          const key = sqName + ":" + piece.color + piece.type;
-          activeKeys.add(key);
-          const isSelected = sqName === selSq;
+    if (chess.history().length === 0) return;
+    chess.undo();
+    if (
+      modeRef.current === 'bot' &&
+      chess.turn() === botColorRef.current &&
+      chess.history().length > 0
+    ) {
+      chess.undo();
+    }
 
-          let p: THREE.Group | undefined = pieceMeshesBySquare.get(key);
-          if (!p) {
-            const tpl = templates.get(piece.color + piece.type);
-            if (!tpl) continue;
+    syncHud();
+    void persistGame(chess.fen(), computeGameStatus(chess));
+  }, [persistGame, syncHud, updatePendingPromotion]);
 
-            p = tpl.clone() as THREE.Group;
-            p.rotation.y = piece.color === 'b' ? 0 : Math.PI;
+  const handleSelectPromotion = useCallback(
+    (promotion: PromotionPiece) => {
+      const pending = pendingPromotionRef.current;
+      if (!pending) return;
 
-            const shadowPlane = new THREE.Mesh(shadowGeo, contactShadowMat);
-            shadowPlane.rotation.x = -Math.PI / 2;
-            shadowPlane.position.y = 0.004;
-            p.add(shadowPlane);
-
-            p.traverse((obj) => {
-              obj.userData.square = sqName;
-            });
-
-            pieceMeshesBySquare.set(key, p);
-            piecesGroup.add(p);
-          }
-
-          if (!p) continue;
-          if (!p) continue;
-          p.position.set(col - 3.5, isSelected ? 0.25 : 0, row - 3.5);
-          p.scale.setScalar(isSelected ? 1.08 : 1);
-        }
-      }
-
-      for (const [key, mesh] of pieceMeshesBySquare.entries()) {
-        if (!activeKeys.has(key)) {
-          piecesGroup.remove(mesh);
-          pieceMeshesBySquare.delete(key);
-        }
-      }
-
-      requestRender();
-    };
-    syncPiecesRef.current = syncPiecesFromBoard;
-    syncPiecesFromBoard();
-
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    let pointerDownPos = { x: 0, y: 0 };
-
-    const getClickedSquare = (clientX: number, clientY: number): Square | null => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-
-      raycaster.setFromCamera(pointer, camera);
-      const squareHits = raycaster.intersectObjects(squares, false);
-      if (squareHits.length > 0) {
-        return squareHits[0].object.userData.square as Square;
-      }
-
-      const pieceHits = raycaster.intersectObjects(piecesGroup.children, true);
-      if (pieceHits.length > 0) {
-        let obj: THREE.Object3D | null = pieceHits[0].object;
-        while (obj) {
-          if (obj.userData?.square) {
-            return obj.userData.square as Square;
-          }
-          obj = obj.parent;
-        }
-      }
-
-      return null;
-    };
-
-    const handleBoardClickAt = (clientX: number, clientY: number) => {
-      const clickedSq = getClickedSquare(clientX, clientY);
-      if (!clickedSq) return;
-
+      updatePendingPromotion(null);
       const chess = chessRef.current;
-      const selSq = selectedSquareRef.current;
-
-      // 1. Se já há uma peça selecionada, executa o lance se clickedSq for destino legal
-      if (selSq && selSq !== clickedSq) {
-        const matchingMove = legalMovesRef.current.find((m) => m.to === clickedSq);
-        if (matchingMove) {
-          try {
-            const moved = chess.move({
-              from: matchingMove.from,
-              to: matchingMove.to,
-              promotion: matchingMove.promotion ?? 'q',
-            });
-            if (moved) {
-              selectedSquareRef.current = null;
-              legalMovesRef.current = [];
-              updateHighlights();
-              syncPiecesFromBoard();
-              syncHud();
-              return;
-            }
-          } catch {
-            // Ignora lance inválido
-          }
-        }
-      }
-
-      // 2. Seleciona ou alterna uma peça da vez
-      const piece = chess.get(clickedSq);
-      if (piece && piece.color === chess.turn()) {
-        if (selSq === clickedSq) {
-          selectedSquareRef.current = null;
-          legalMovesRef.current = [];
-          updateHighlights();
-          syncPiecesFromBoard();
-          return;
-        }
-
-        const verbose = chess.moves({ square: clickedSq, verbose: true });
-        selectedSquareRef.current = clickedSq;
-        legalMovesRef.current = verbose.map((m) => ({
-          from: m.from as Square,
-          to: m.to as Square,
-          promotion: m.promotion === 'q' || m.piece === 'p' ? 'q' : undefined,
-        }));
-        updateHighlights();
-        syncPiecesFromBoard();
+      try {
+        const moved = chess.move({
+          from: pending.from,
+          to: pending.to,
+          promotion,
+        });
+        if (!moved) return;
+      } catch {
         return;
       }
 
-      // 3. Limpa seleção ao clicar em casa neutra
-      if (selSq) {
-        selectedSquareRef.current = null;
-        legalMovesRef.current = [];
-        updateHighlights();
-        syncPiecesFromBoard();
+      setSelectedSquare(null);
+      setLegalMoves([]);
+      setLastMove({ from: pending.from, to: pending.to });
+      syncHud();
+      if (modeRef.current !== 'free' && !timeoutWinnerRef.current) {
+        setClockRunning(true);
+      }
+      triggerHandAnimation(pending.from, pending.to, false);
+      void persistGame(chess.fen(), computeGameStatus(chess));
+    },
+    [persistGame, syncHud, triggerHandAnimation, updatePendingPromotion]
+  );
+
+  const handleCancelPromotion = useCallback(() => {
+    updatePendingPromotion(null);
+    setSelectedSquare(null);
+    setLegalMoves([]);
+  }, [updatePendingPromotion]);
+
+  const handlePassTurn = useCallback(() => {
+    if (
+      modeRef.current === 'free' ||
+      isBotThinkingRef.current ||
+      pendingPromotionRef.current ||
+      timeoutWinnerRef.current ||
+      isPausedRef.current
+    ) {
+      return;
+    }
+
+    const chess = chessRef.current;
+    if (chess.isGameOver() || chess.inCheck()) return;
+
+    const parts = chess.fen().split(' ');
+    if (parts.length < 4) return;
+    parts[1] = parts[1] === 'w' ? 'b' : 'w';
+    parts[3] = '-';
+
+    try {
+      chess.load(parts.join(' '));
+    } catch {
+      return;
+    }
+
+    setSelectedSquare(null);
+    setLegalMoves([]);
+    setClockRunning(true);
+    syncHud();
+    void persistGame(chess.fen(), computeGameStatus(chess));
+  }, [persistGame, syncHud]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (pendingPromotionRef.current) {
+          e.preventDefault();
+          handleCancelPromotion();
+          return;
+        }
+
+        if (!isGuideOpen && selectedSquare) {
+          setSelectedSquare(null);
+          setLegalMoves([]);
+          return;
+        }
+
+        if (!isGuideOpen) {
+          e.preventDefault();
+          setIsPaused((prev) => !prev);
+        }
       }
     };
 
-    const onPointerDown = (e: PointerEvent) => {
-      pointerDownPos = { x: e.clientX, y: e.clientY };
-    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleCancelPromotion, handleUndo, isGuideOpen, selectedSquare]);
 
-    const onPointerUp = (e: PointerEvent) => {
-      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (dist <= 12) {
-        handleBoardClickAt(e.clientX, e.clientY);
+  useEffect(() => {
+    const chess = chessRef.current;
+    if (
+      mode !== 'bot' ||
+      isPaused ||
+      chess.turn() !== botColor ||
+      chess.isGameOver() ||
+      pendingPromotion ||
+      timeoutWinner !== null
+    ) {
+      isBotThinkingRef.current = false;
+      setIsBotThinking(false);
+      return;
+    }
+
+    isBotThinkingRef.current = true;
+    setIsBotThinking(true);
+
+    const timer = window.setTimeout(() => {
+      try {
+        const currentChess = chessRef.current;
+        if (
+          modeRef.current !== 'bot' ||
+          isPausedRef.current ||
+          currentChess.turn() !== botColorRef.current ||
+          currentChess.isGameOver() ||
+          pendingPromotionRef.current ||
+          timeoutWinnerRef.current !== null
+        ) {
+          return;
+        }
+
+        const botMove = chooseBotMove(currentChess, botLevelRef.current);
+        if (!botMove) return;
+
+        let executedFrom = botMove.from as Square;
+        let executedTo = botMove.to as Square;
+
+        try {
+          currentChess.move({
+            from: botMove.from,
+            to: botMove.to,
+            ...(botMove.promotion ? { promotion: botMove.promotion } : {}),
+          });
+        } catch {
+          const fallback = currentChess.moves({ verbose: true })[0];
+          if (!fallback) return;
+          executedFrom = fallback.from as Square;
+          executedTo = fallback.to as Square;
+          currentChess.move(fallback);
+        }
+
+        setSelectedSquare(null);
+        setLegalMoves([]);
+        setLastMove({ from: executedFrom, to: executedTo });
+        syncHud();
+        setClockRunning(true);
+        triggerHandAnimation(executedFrom, executedTo, true);
+        void persistGame(currentChess.fen(), computeGameStatus(currentChess));
+      } finally {
+        isBotThinkingRef.current = false;
+        setIsBotThinking(false);
       }
-    };
-
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
-
-    const onResize = () => {
-      if (!container) return;
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    };
-    window.addEventListener('resize', onResize);
-
-    let needsRender = true;
-    let animId = 0;
-    requestRender = () => {
-      needsRender = true;
-    };
-
-    const onControlsChange = () => {
-      needsRender = true;
-    };
-    controls.addEventListener('change', onControlsChange);
-
-    const animate = () => {
-      animId = requestAnimationFrame(animate);
-      const dampingActive = controls.update();
-      if (needsRender || dampingActive) {
-        renderer.render(scene, camera);
-        needsRender = false;
-      }
-    };
-    animate();
+    }, 360);
 
     return () => {
-      cancelAnimationFrame(animId);
-      window.removeEventListener('resize', onResize);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      controls.dispose();
-      shadowGeo.dispose();
-      contactShadowTex.dispose();
-      contactShadowMat.dispose();
-      envTarget.dispose();
-      pmrem.dispose();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
+      window.clearTimeout(timer);
+      isBotThinkingRef.current = false;
+      setIsBotThinking(false);
     };
-  }, []);
+  }, [mode, botColor, isPaused, turn, boardRevision, pendingPromotion, timeoutWinner, persistGame, syncHud, triggerHandAnimation]);
+
+  const handleSquareClick = (clickedSq: Square) => {
+    if (
+      isPausedRef.current ||
+      isBotThinkingRef.current ||
+      pendingPromotionRef.current ||
+      timeoutWinnerRef.current
+    ) {
+      return;
+    }
+    if (modeRef.current === 'bot' && chessRef.current.turn() === botColorRef.current) return;
+
+    const chess = chessRef.current;
+
+    if (selectedSquare && selectedSquare !== clickedSq) {
+      const matchingMove = legalMoves.find((m) => m.to === clickedSq);
+      if (matchingMove) {
+        if (matchingMove.isPromotion) {
+          updatePendingPromotion({
+            from: matchingMove.from,
+            to: matchingMove.to,
+            color: chess.turn(),
+          });
+          return;
+        }
+
+        try {
+          const moved = chess.move({
+            from: matchingMove.from,
+            to: matchingMove.to,
+          });
+          if (moved) {
+            setSelectedSquare(null);
+            setLegalMoves([]);
+            setLastMove({ from: matchingMove.from, to: matchingMove.to });
+            syncHud();
+            setClockRunning(true);
+            triggerHandAnimation(matchingMove.from, matchingMove.to, false);
+            void persistGame(chess.fen(), computeGameStatus(chess));
+            return;
+          }
+        } catch {
+          // Ignore invalid move
+        }
+      }
+    }
+
+    if (selectedSquare && selectedSquare !== clickedSq && modeRef.current === 'free') {
+      const prevFen = chess.fen();
+      const result = movePieceFreely(chess, selectedSquare, clickedSq);
+      if (result.ok) {
+        freeSnapshotsRef.current.push({ fen: prevFen, label: result.notation });
+        setFreeMoveCount(freeSnapshotsRef.current.length);
+        setSelectedSquare(null);
+        setLegalMoves([]);
+        setLastMove({ from: selectedSquare, to: clickedSq });
+        syncHud();
+        triggerHandAnimation(selectedSquare, clickedSq, false);
+        void persistGame(chess.fen(), 'Playing');
+        return;
+      }
+    }
+
+    const piece = chess.get(clickedSq);
+    if (piece && (modeRef.current === 'free' || piece.color === chess.turn())) {
+      if (selectedSquare === clickedSq) {
+        setSelectedSquare(null);
+        setLegalMoves([]);
+        return;
+      }
+
+      if (modeRef.current === 'free') {
+        setSelectedSquare(clickedSq);
+        setLegalMoves([]);
+        return;
+      }
+
+      const verbose = chess.moves({ square: clickedSq, verbose: true });
+      setSelectedSquare(clickedSq);
+      setLegalMoves(
+        verbose.map((m) => ({
+          from: m.from as Square,
+          to: m.to as Square,
+          isPromotion:
+            Boolean(m.promotion) ||
+            (m.piece === 'p' &&
+              ((m.color === 'w' && m.to[1] === '8') || (m.color === 'b' && m.to[1] === '1'))),
+        }))
+      );
+      return;
+    }
+
+    if (selectedSquare) {
+      setSelectedSquare(null);
+      setLegalMoves([]);
+    }
+  };
+
+  const chess = chessRef.current;
+  const boardGrid = chess.board();
+  const legalDestSet = new Set(legalMoves.map((m) => m.to));
+  const kingInCheckColor = chess.inCheck() ? chess.turn() : null;
+  const isFlipped = mode === 'bot' && playerSide === 'b';
+  const displayRanks = isFlipped ? [...RANKS].reverse() : RANKS;
+  const displayFiles = isFlipped ? [...FILES].reverse() : FILES;
 
   const movePairs: Array<{ num: number; white?: string; black?: string }> = [];
   for (let i = 0; i < history.length; i += 2) {
@@ -607,58 +687,550 @@ export default function ChessBoard3D() {
     });
   }
 
+  const dbSyncTitle =
+    dbSyncState === 'saving'
+      ? 'Syncing match…'
+      : dbSyncState === 'saved'
+        ? `${gameId ? `Match #${gameId}` : 'Match'} saved to MySQL`
+        : dbSyncState === 'offline'
+          ? 'API offline — playing locally'
+          : 'Local session';
+
+  const hudStatusLabel = isPaused
+    ? 'Match paused'
+    : statusBanner
+      ? statusBanner
+      : mode === 'free'
+        ? `Free · ${freeMoveCount} ${freeMoveCount === 1 ? 'move' : 'moves'}`
+        : isBotThinking
+          ? 'Bot thinking…'
+          : turn === 'w'
+            ? 'White to move'
+            : 'Black to move';
+
+  const modeBadgeLabel =
+    mode === 'bot'
+      ? `Bot · ${botLevel === 'easy' ? 'Easy' : botLevel === 'tactical' ? 'Tactical' : 'Medium'}`
+      : mode === 'pvp'
+        ? '1v1 Local'
+        : 'Free Practice';
+
+  const isClockTurnDisabled =
+    mode === 'free' ||
+    isPaused ||
+    isBotThinking ||
+    Boolean(pendingPromotion) ||
+    timeoutWinner !== null ||
+    chess.isGameOver() ||
+    chess.inCheck();
+
+  const activeWhite = mode !== 'free' && !isPaused && turn === 'w' && timeoutWinner === null;
+  const activeBlack = mode !== 'free' && !isPaused && turn === 'b' && timeoutWinner === null;
+  const panelBorder = prefs.highContrast ? 'border-[#e2b45d]' : 'border-[#473626]';
+
   return (
-    <div className="relative w-screen h-screen overflow-hidden select-none bg-zinc-950 text-zinc-100">
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex flex-wrap items-center justify-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/90 px-4 py-2.5 shadow-lg backdrop-blur">
-        <div className="flex items-center gap-2">
+    <div className="relative flex min-h-screen w-full flex-col overflow-x-hidden bg-[#140f0b] text-[#efe3c6] select-none">
+      <header
+        role="region"
+        aria-label="Corvus Chess match controls"
+        className={`z-10 mx-auto mt-3 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2.5 rounded-sm border ${panelBorder} bg-[#1a1410] px-3.5 py-2 shadow-xl`}
+      >
+        <Link
+          href="/hub"
+          aria-label="Back to Hub"
+          className="rounded-sm border border-[#473626] bg-[#2c2016] px-2.5 py-1 font-sans text-xs font-semibold text-[#efe3c6] transition hover:border-[#c99642] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+        >
+          ← Hub
+        </Link>
+
+        <span className="rounded-sm border border-[#473626] bg-[#140f0b] px-2 py-0.5 font-sans text-[10px] font-bold uppercase tracking-[0.14em] text-[#d8c59e]">
+          {modeBadgeLabel}
+        </span>
+
+        <span
+          className={`rounded-sm border px-2 py-0.5 font-sans text-[10px] font-bold uppercase tracking-wider ${
+            isOnline
+              ? 'border-[#c99642] bg-[#c99642]/15 text-[#e2b45d]'
+              : 'border-[#473626] bg-[#140f0b] text-[#a48e6c]'
+          }`}
+        >
+          {isOnline ? `Online${roomCode ? ` · ${roomCode}` : ''}` : 'Offline'}
+        </span>
+
+        <span aria-hidden="true" className="h-4 w-px bg-[#473626]" />
+
+        <div
+          className="flex items-center gap-2 px-1 font-sans"
+          aria-live={prefs.ariaAnnouncements ? 'polite' : 'off'}
+        >
           <span
-            className={`inline-block h-3.5 w-3.5 rounded-full border ${
-              turn === 'w' ? 'bg-white border-zinc-400' : 'bg-zinc-900 border-zinc-500'
+            aria-hidden="true"
+            className={`h-2.5 w-2.5 rounded-full border ${
+              statusBanner || isPaused
+                ? 'border-[#e2b45d] bg-[#c99642]'
+                : mode === 'free'
+                  ? 'border-[#c99642] bg-[#c99642]/70'
+                  : turn === 'w'
+                    ? 'border-[#efe3c6] bg-[#efe3c6]'
+                    : 'border-[#a48e6c] bg-[#1a1410]'
             }`}
           />
-          <span className="text-sm font-semibold">
-            {turn === 'w' ? 'Vez das Brancas' : 'Vez das Pretas'}
+          <span
+            className={`text-xs font-semibold ${
+              statusBanner || isPaused ? 'text-[#e2b45d]' : 'text-[#efe3c6]'
+            }`}
+          >
+            {hudStatusLabel}
           </span>
+          <span
+            title={dbSyncTitle}
+            aria-label={dbSyncTitle}
+            className={`h-1.5 w-1.5 rounded-full ${
+              dbSyncState === 'saving'
+                ? 'bg-[#e2b45d] animate-pulse'
+                : dbSyncState === 'saved'
+                  ? 'bg-[#d8c59e]'
+                  : 'bg-[#5e462c]'
+            }`}
+          />
         </div>
 
-        {statusBanner && (
-          <span className="rounded-md bg-amber-500/20 border border-amber-400/50 px-2.5 py-0.5 text-xs font-bold text-amber-300">
-            {statusBanner}
-          </span>
-        )}
+        <span aria-hidden="true" className="h-4 w-px bg-[#473626]" />
 
-        <button
-          type="button"
-          onClick={handleReset}
-          className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-emerald-500 cursor-pointer"
+        <div className="flex items-center gap-1.5 font-sans text-xs">
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={!canUndo || isPaused || isBotThinking || Boolean(pendingPromotion) || timeoutWinner !== null}
+            aria-label="Undo move (shortcut Ctrl+Z)"
+            title="Undo move (Ctrl+Z)"
+            className="rounded-sm border border-[#473626] bg-[#2c2016] px-2.5 py-1 font-semibold text-[#efe3c6] transition hover:border-[#c99642] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+          >
+            Undo
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsPaused(true)}
+            aria-label="Pause match (Esc)"
+            aria-expanded={isPaused}
+            aria-controls="pause-screen-dialog"
+            className="rounded-sm border border-[#473626] bg-[#2c2016] px-2.5 py-1 font-semibold text-[#efe3c6] transition hover:border-[#c99642] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+          >
+            Pause
+          </button>
+
+          <button
+            type="button"
+            onClick={handleReset}
+            aria-label="Restart match"
+            className="rounded-sm border border-[#1a1410] bg-[#c99642] px-3 py-1 font-bold text-[#1a1410] transition hover:bg-[#e2b45d] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+          >
+            Restart
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsGuideOpen((prev) => !prev)}
+            aria-label="Open pieces and tactical guide"
+            aria-expanded={isGuideOpen}
+            aria-controls="chess-guide-dialog"
+            className="rounded-sm border border-[#473626] bg-[#2c2016] px-2.5 py-1 font-semibold text-[#efe3c6] transition hover:border-[#c99642] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+          >
+            Guide
+          </button>
+        </div>
+      </header>
+
+      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center gap-6 px-4 py-5 lg:flex-row lg:items-start lg:py-6">
+        <section
+          aria-label="Vintage 2D chess board"
+          className="flex flex-col items-center justify-center"
         >
-          Reiniciar
-        </button>
+          <div className="rounded-sm border border-[#5e462c] bg-[#241911] p-3.5 shadow-[0_22px_54px_rgba(0,0,0,0.72)] ring-1 ring-inset ring-[#c99642]/30 sm:p-4">
+            <div
+              role="grid"
+              aria-label="Chessboard"
+              className="grid grid-cols-8 border-2 border-[#140f0b] bg-[#140f0b] shadow-inner"
+            >
+              {displayRanks.map((rank, rowIdx) =>
+                displayFiles.map((file, colIdx) => {
+                  const boardRow = 8 - Number(rank);
+                  const boardCol = FILES.indexOf(file);
+                  const sq = `${file}${rank}` as Square;
+                  const isLight = (boardRow + boardCol) % 2 === 0;
+                  const piece = boardGrid[boardRow]?.[boardCol] ?? null;
+                  const isSelected = selectedSquare === sq;
+                  const isLegalDest = legalDestSet.has(sq);
+                  const isLastMoveSq = lastMove?.from === sq || lastMove?.to === sq;
+                  const isKingCheck =
+                    piece?.type === 'k' && kingInCheckColor !== null && piece.color === kingInCheckColor;
+
+                  const squareBg = isSelected
+                    ? 'bg-[#c99642]'
+                    : isLastMoveSq
+                      ? isLight
+                        ? 'bg-[#dfd0a4]'
+                        : 'bg-[#8d6f44]'
+                      : isLight
+                        ? 'bg-gradient-to-br from-[#f2e5c6] to-[#e2cfa6]'
+                        : 'bg-gradient-to-br from-[#765a3d] to-[#5a422b]';
+
+                  const pieceLabel = piece
+                    ? `${piece.color === 'w' ? 'White' : 'Black'} ${PIECE_NAMES[piece.type] ?? 'Piece'}`
+                    : 'Empty';
+
+                  return (
+                    <button
+                      key={sq}
+                      ref={(el) => {
+                        squareRefs.current[sq] = el;
+                      }}
+                      type="button"
+                      onClick={() => handleSquareClick(sq)}
+                      aria-label={`${sq}: ${pieceLabel}${isLegalDest ? ', legal move' : ''}`}
+                      className={`relative flex h-11 w-11 items-center justify-center border-[0.5px] border-[#1a1410]/15 transition-colors cursor-pointer focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d] sm:h-14 sm:w-14 md:h-16 md:w-16 ${squareBg} ${
+                        isKingCheck ? 'ring-2 ring-inset ring-[#991b1b]' : ''
+                      }`}
+                    >
+                      {colIdx === 0 && (
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute left-1 top-0.5 font-mono text-[10px] font-bold ${
+                            isLight ? 'text-[#5e462c]' : 'text-[#efe3c6]/75'
+                          }`}
+                        >
+                          {rank}
+                        </span>
+                      )}
+
+                      {rowIdx === 7 && (
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute bottom-0.5 right-1 font-mono text-[10px] font-bold ${
+                            isLight ? 'text-[#5e462c]' : 'text-[#efe3c6]/75'
+                          }`}
+                        >
+                          {file}
+                        </span>
+                      )}
+
+                      {isLegalDest && !piece && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none h-3.5 w-3.5 rounded-full border border-[#1a1410]/50 bg-[#1a1410]/30"
+                        />
+                      )}
+
+                      {isLegalDest && piece && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-1 rounded-full border-2 border-[#1a1410]/75"
+                        />
+                      )}
+
+                      {piece && (
+                        <VintagePieceSvg
+                          type={piece.type}
+                          color={piece.color}
+                          className={`pointer-events-none h-9 w-9 sm:h-11 sm:w-11 md:h-12 md:w-12 ${
+                            isSelected ? 'scale-110 transition-transform' : ''
+                          }`}
+                        />
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </section>
+
+        <aside
+          aria-label="Match sidebar"
+          className="flex w-full max-w-md flex-col gap-3 lg:w-64"
+        >
+          {mode !== 'free' && (
+            <section
+              aria-label="Chess clock"
+              className={`rounded-sm border ${panelBorder} bg-[#1a1410] p-3.5 shadow-xl`}
+            >
+              <div className="mb-2 flex items-center justify-between border-b border-[#473626] pb-1.5">
+                <h2 className="font-sans text-[10px] font-bold uppercase tracking-[0.16em] text-[#a48e6c]">
+                  Club Clock
+                </h2>
+                <span className="font-mono text-[10px] uppercase text-[#e2b45d]">
+                  {isPaused ? 'Paused' : clockRunning ? 'Running' : 'Ready'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div
+                  aria-label={`Black clock: ${formatClock(blackTimeMs)}`}
+                  className={`flex flex-col justify-between rounded-sm border px-2.5 py-2 transition ${
+                    activeBlack
+                      ? 'border-[#e2b45d] bg-[#efe3c6] text-[#1a1410]'
+                      : 'border-[#473626] bg-[#140f0b] text-[#a48e6c]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase tracking-wider">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full border border-current bg-[#1a1410]" />
+                    Black{mode === 'bot' ? (playerSide === 'b' ? ' (You)' : ' (Bot)') : ''}
+                  </span>
+                  <span
+                    className={`mt-1 font-mono text-base font-bold tabular-nums ${
+                      blackTimeMs < 30000 && !activeBlack ? 'text-[#e2b45d]' : ''
+                    }`}
+                  >
+                    {formatClock(blackTimeMs)}
+                  </span>
+                </div>
+
+                <div
+                  aria-label={`White clock: ${formatClock(whiteTimeMs)}`}
+                  className={`flex flex-col justify-between rounded-sm border px-2.5 py-2 transition ${
+                    activeWhite
+                      ? 'border-[#e2b45d] bg-[#efe3c6] text-[#1a1410]'
+                      : 'border-[#473626] bg-[#140f0b] text-[#a48e6c]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase tracking-wider">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full border border-[#473626] bg-[#f5ebd2]" />
+                    White{mode === 'bot' ? (playerSide === 'w' ? ' (You)' : ' (Bot)') : ''}
+                  </span>
+                  <span
+                    className={`mt-1 font-mono text-base font-bold tabular-nums ${
+                      whiteTimeMs < 30000 && !activeWhite ? 'text-[#e2b45d]' : ''
+                    }`}
+                  >
+                    {formatClock(whiteTimeMs)}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handlePassTurn}
+                disabled={isClockTurnDisabled}
+                aria-label="Hit clock and pass turn"
+                className="mt-2.5 w-full rounded-sm border border-[#1a1410] bg-[#c99642] px-2.5 py-1.5 font-sans text-[11px] font-bold text-[#1a1410] transition hover:bg-[#e2b45d] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+              >
+                Hit Clock · Pass Turn
+              </button>
+            </section>
+          )}
+
+          <section
+            aria-label="Move history"
+            className={`flex flex-col rounded-sm border ${panelBorder} bg-[#1a1410] p-3.5 shadow-xl`}
+          >
+            <div className="mb-2 flex items-center justify-between border-b border-[#473626] pb-2">
+              <h2 className="font-sans text-[10px] font-bold uppercase tracking-[0.16em] text-[#a48e6c]">
+                Move History
+              </h2>
+              <span className="rounded-xs bg-[#2c2016] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#d8c59e]">
+                {history.length}
+              </span>
+            </div>
+
+            {movePairs.length > 0 && (
+              <div className="mb-1 grid grid-cols-[1.75rem_1fr_1fr] px-1.5 font-sans text-[10px] font-bold uppercase tracking-wider text-[#a48e6c]">
+                <span>#</span>
+                <span>White</span>
+                <span>Black</span>
+              </div>
+            )}
+
+            <div className="max-h-64 space-y-0.5 overflow-y-auto pr-1 font-mono text-xs tabular-nums">
+              {movePairs.length === 0 ? (
+                <p className="py-2 font-sans text-xs text-[#a48e6c]">No moves recorded yet.</p>
+              ) : (
+                movePairs.map((pair, idx) => {
+                  const isLatest = idx === movePairs.length - 1;
+                  return (
+                    <div
+                      key={pair.num}
+                      className={`grid grid-cols-[1.75rem_1fr_1fr] items-center rounded-xs px-1.5 py-1 ${
+                        isLatest ? 'bg-[#c99642]/15 text-[#efe3c6]' : 'odd:bg-[#2c2016]/50'
+                      }`}
+                    >
+                      <span className="text-[#a48e6c]">{pair.num}.</span>
+                      <span className="text-[#efe3c6]">{pair.white ?? ''}</span>
+                      <span className="text-[#d8c59e]">{pair.black ?? ''}</span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        </aside>
       </div>
 
-      <aside className="hidden sm:flex flex-col absolute top-20 right-4 z-10 w-52 max-h-[65vh] rounded-xl border border-zinc-800 bg-zinc-900/85 p-3 shadow-lg backdrop-blur">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2">
-          Histórico de lances
-        </h2>
-        <div className="overflow-y-auto space-y-1 text-xs font-mono pr-1">
-          {movePairs.length === 0 ? (
-            <p className="text-zinc-500 font-sans">Nenhum lance ainda.</p>
-          ) : (
-            movePairs.map((pair) => (
-              <div
-                key={pair.num}
-                className="grid grid-cols-[2rem_1fr_1fr] items-center rounded px-1.5 py-0.5 odd:bg-zinc-800/40"
-              >
-                <span className="text-zinc-500">{pair.num}.</span>
-                <span className="text-zinc-100">{pair.white ?? ''}</span>
-                <span className="text-zinc-300">{pair.black ?? ''}</span>
-              </div>
-            ))
-          )}
+      {handAnim && (
+        <div
+          key={handAnim.id}
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-20 overflow-hidden"
+        >
+          <svg className="h-full w-full">
+            <line
+              x1={handAnim.fromX}
+              y1={handAnim.fromY}
+              x2={handAnim.toX}
+              y2={handAnim.toY}
+              stroke={handAnim.isBot ? 'rgba(226, 180, 93, 0.55)' : 'rgba(239, 227, 198, 0.45)'}
+              strokeWidth="1.5"
+              strokeDasharray="4 4"
+            />
+            <circle
+              cx={handAnim.toX}
+              cy={handAnim.toY}
+              r="11"
+              fill="none"
+              stroke={handAnim.isBot ? 'rgba(226, 180, 93, 0.6)' : 'rgba(239, 227, 198, 0.5)'}
+              strokeWidth="1.5"
+            />
+          </svg>
+          <div
+            style={{
+              transform: `translate3d(${handMoved ? handAnim.toX : handAnim.fromX}px, ${
+                handMoved ? handAnim.toY : handAnim.fromY
+              }px, 0) translate(-50%, -50%)`,
+              transition: 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+            className="absolute left-0 top-0 drop-shadow-[0_4px_6px_rgba(20,15,11,0.75)]"
+          >
+            <svg viewBox="0 0 36 36" className="h-9 w-9">
+              <path
+                d="M15 29c-3.8 0-6.5-2.6-8.4-6.2l-2.3-4.2c-.7-1.3.8-2.6 2-1.8l3.2 2.2V9.2c0-1.3 1.9-1.6 2.3-.3l1.2 4.3V6.8c0-1.3 2-1.5 2.4-.2l.9 4.7V7.6c0-1.3 2-1.4 2.4-.1l.8 4.9V10c0-1.2 1.9-1.2 2.3 0l.7 6.8c.4 6.8-2.6 12.2-7.5 12.2Z"
+                fill={handAnim.isBot ? '#efe3c6' : '#f7eed8'}
+                stroke="#1a1410"
+                strokeWidth="1.9"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M12.5 23.5v-3M16 23.5v-3.5M19.5 23.5v-3"
+                stroke="#473626"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
         </div>
-      </aside>
+      )}
 
-      <div ref={mountRef} className="w-full h-full" />
+      {pendingPromotion && (
+        <div
+          className="fixed inset-0 z-20 flex items-center justify-center bg-black/70 px-4"
+          onClick={handleCancelPromotion}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="promotion-dialog-title"
+            className="w-full max-w-sm rounded-sm border border-[#473626] bg-[#efe3c6] p-5 text-[#1a1410] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2
+              id="promotion-dialog-title"
+              className="font-serif text-base font-bold tracking-tight text-[#1a1410]"
+            >
+              Choose promotion piece
+            </h2>
+            <p className="mt-1 font-sans text-xs text-[#473626]">
+              Pawn on {pendingPromotion.from} → {pendingPromotion.to}
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2 font-sans">
+              {PROMOTION_OPTIONS.map((opt, idx) => (
+                <button
+                  key={opt.piece}
+                  type="button"
+                  autoFocus={idx === 0}
+                  onClick={() => handleSelectPromotion(opt.piece)}
+                  className="flex items-center justify-center gap-2 rounded-sm border border-[#8a704a] bg-[#f7eed8] px-3 py-2.5 text-sm font-bold text-[#1a1410] transition hover:border-[#1a1410] hover:bg-[#e2d1ac] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410]"
+                >
+                  <VintagePieceSvg
+                    type={opt.piece}
+                    color={pendingPromotion.color}
+                    className="h-7 w-7"
+                  />
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={handleCancelPromotion}
+                className="rounded-sm px-3 py-1.5 font-sans text-xs font-semibold text-[#473626] transition hover:text-[#1a1410] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410]"
+              >
+                Cancel (Esc)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isPaused && (
+        <div
+          className="fixed inset-0 z-30 flex items-center justify-center bg-black/75 px-4"
+          onClick={() => setIsPaused(false)}
+        >
+          <div
+            id="pause-screen-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pause-dialog-title"
+            className="w-full max-w-sm rounded-sm border border-[#473626] bg-[#efe3c6] p-6 text-[#1a1410] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="font-sans text-[11px] font-bold uppercase tracking-[0.18em] text-[#5e462c]">
+              {modeBadgeLabel}
+            </p>
+            <h2
+              id="pause-dialog-title"
+              className="mt-1 font-serif text-xl font-bold tracking-tight text-[#1a1410]"
+            >
+              Match Paused
+            </h2>
+            <p className="mt-1 font-sans text-xs text-[#473626]">
+              The chess clock is halted while paused. Press Esc or Resume to continue.
+            </p>
+
+            <div className="mt-5 flex flex-col gap-2 font-sans">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setIsPaused(false)}
+                className="w-full rounded-sm bg-[#1a1410] px-4 py-2.5 text-xs font-bold text-[#efe3c6] transition hover:bg-[#2c2016] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c99642]"
+              >
+                Resume Match
+              </button>
+              <button
+                type="button"
+                onClick={handleReset}
+                className="w-full rounded-sm border border-[#8a704a] bg-[#f7eed8] px-4 py-2 text-xs font-bold text-[#1a1410] transition hover:bg-[#e2d1ac] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410]"
+              >
+                Restart Match
+              </button>
+              <Link
+                href="/settings"
+                className="w-full rounded-sm border border-[#8a704a] bg-[#f7eed8] px-4 py-2 text-center text-xs font-semibold text-[#1a1410] transition hover:bg-[#e2d1ac] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410]"
+              >
+                Settings &amp; Accessibility
+              </Link>
+              <Link
+                href="/hub"
+                className="w-full rounded-sm px-4 py-2 text-center text-xs font-semibold text-[#473626] transition hover:text-[#1a1410] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410]"
+              >
+                Exit to Hub
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ChessGuideDrawer open={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
     </div>
   );
 }
