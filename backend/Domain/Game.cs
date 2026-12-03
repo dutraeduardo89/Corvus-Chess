@@ -11,6 +11,8 @@ public sealed class Game
     public string Status { get; private set; } = nameof(GameStatus.Playing);
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
 
+    public TurnColor PlayerSide { get; private set; } = TurnColor.White;
+    public ClockSettings Clock { get; private set; } = new();
     public IReadOnlyCollection<ChessMove> Moves => _moves.AsReadOnly();
     public GameStatus StatusEnum => GameStatusParser.Parse(Status);
     public bool IsFinished => GameStatusParser.IsTerminal(StatusEnum);
@@ -26,12 +28,30 @@ public sealed class Game
 
     private Game() { }
 
-    public static Game Create() => new()
+    public static Game Create(
+        SidePreference sidePreference = SidePreference.White,
+        int clockMinutes = ClockSettings.DefaultMinutes) => new()
     {
         Fen = InitialFen,
         Status = nameof(GameStatus.Playing),
         CreatedAt = DateTime.UtcNow,
+        PlayerSide = SidePreferenceParser.Resolve(sidePreference),
+        Clock = new ClockSettings(clockMinutes),
     };
+
+    public void ApplyClockTick(TurnColor activeSide, long elapsedMs)
+    {
+        if (IsFinished)
+            throw new DomainException($"Partida já encerrada ({Status}).");
+
+        if (activeSide != CurrentTurn)
+            throw new DomainException($"Invariante de relógio: turno ativo é '{CurrentTurn}', não '{activeSide}'.");
+
+        if (Clock.Deduct(activeSide, elapsedMs))
+        {
+            Status = nameof(GameStatus.Timeout);
+        }
+    }
 
     public void ApplyState(string fen, string status)
     {

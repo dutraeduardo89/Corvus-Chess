@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import type { BotLevel } from '@/components/chessModes';
 import {
   DEFAULT_PREFERENCES,
   loadPreferences,
@@ -13,13 +14,18 @@ import {
 type SettingsSection = 'account' | 'general' | 'accessibility' | 'advanced';
 
 const SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string; subtitle: string }> = [
-  { id: 'account', label: 'Account & Profile', subtitle: 'Identity & club handle' },
-  { id: 'general', label: 'General & Match', subtitle: 'Clock, audio & hand cue' },
+  { id: 'account', label: 'Account & Profile', subtitle: 'Player identity & handle' },
+  { id: 'general', label: 'General & Match', subtitle: 'Clock, bot, audio & hand' },
   { id: 'accessibility', label: 'Accessibility', subtitle: 'Contrast, motion & ARIA' },
   { id: 'advanced', label: 'Advanced', subtitle: 'Network mode & reset' },
 ];
 
 const CLOCK_OPTIONS: ReadonlyArray<ClockMinutes> = [3, 5, 10];
+const BOT_LEVEL_OPTIONS: ReadonlyArray<{ id: BotLevel; label: string }> = [
+  { id: 'easy', label: 'Easy' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'tactical', label: 'Tactical' },
+];
 
 interface ParchmentToggleProps {
   id: string;
@@ -33,10 +39,10 @@ function ParchmentToggle({ id, label, description, checked, onChange }: Parchmen
   return (
     <div className="flex items-center justify-between gap-4 py-3.5 first:pt-0 last:pb-0">
       <div>
-        <label htmlFor={id} className="text-sm font-bold text-[#1a1410]">
+        <label htmlFor={id} className="text-sm font-bold text-[#211A14]">
           {label}
         </label>
-        <p className="text-xs text-[#473626]">{description}</p>
+        <p className="text-xs text-[#5C4A32]">{description}</p>
       </div>
       <button
         id={id}
@@ -44,16 +50,16 @@ function ParchmentToggle({ id, label, description, checked, onChange }: Parchmen
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410] ${
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#211A14] ${
           checked
-            ? 'border-[#1a1410] bg-[#1a1410]'
-            : 'border-[#8a704a] bg-[#e2d1ac]'
+            ? 'border-[#211A14] bg-[#211A14]'
+            : 'border-[#BBA77F] bg-[#EADDBE]'
         }`}
       >
         <span
           aria-hidden="true"
           className={`inline-block h-4 w-4 transform rounded-full transition ${
-            checked ? 'translate-x-5 bg-[#e2b45d]' : 'translate-x-0.5 bg-[#473626]'
+            checked ? 'translate-x-6 bg-[#A48753]' : 'translate-x-1 bg-[#5C4A32]'
           }`}
         />
       </button>
@@ -84,19 +90,19 @@ export default function SettingsPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#140f0b] px-4 py-8 text-[#1a1410] sm:px-6">
+    <main className="min-h-screen bg-[#17130F] px-4 py-8 text-[#211A14] sm:px-6">
       <div className="mx-auto max-w-4xl">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link
               href="/hub"
-              className="inline-flex items-center rounded-sm border-2 border-[#1a1410] bg-[#efe3c6] px-3.5 py-1.5 font-sans text-xs font-bold text-[#1a1410] transition hover:bg-[#e2d1ac] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c99642]"
+              className="inline-flex items-center rounded-sm border border-[#BBA77F]/60 bg-[#281E15] px-3.5 py-1.5 font-sans text-xs font-semibold text-[#EADDBE] transition hover:border-[#A48753] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A48753]"
             >
               ← Back to Hub
             </Link>
             <Link
               href="/"
-              className="font-sans text-xs font-semibold text-[#efe3c6] underline-offset-4 transition hover:text-[#e2b45d] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+              className="font-sans text-xs font-medium text-[#EADDBE]/80 underline-offset-4 transition hover:text-[#EADDBE] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A48753]"
             >
               Start Screen
             </Link>
@@ -106,17 +112,17 @@ export default function SettingsPage() {
             <span
               role="status"
               aria-live="polite"
-              className="rounded-sm border-2 border-[#1a1410] bg-[#c99642] px-3 py-1 font-sans text-xs font-bold text-[#1a1410]"
+              className="rounded-sm border border-[#A48753] bg-[#281E15] px-3 py-1 font-sans text-xs font-semibold text-[#EADDBE]"
             >
               {savedBanner}
             </span>
           )}
         </div>
 
-        <div className="overflow-hidden rounded-sm border-2 border-[#1a1410] bg-[#efe3c6] font-sans shadow-[6px_6px_0_#473626]">
-          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#8a704a] bg-[#e5d5b3] px-6 py-4">
+        <div className="overflow-hidden rounded-sm border border-[#BBA77F]/60 bg-[#EADDBE] font-sans shadow-xl">
+          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#BBA77F] bg-[#E3D3AE] px-6 py-4">
             <div className="flex items-center gap-3.5">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-[#473626] bg-[#f7eed8] p-1">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-[#BBA77F] bg-[#F4EBD6] p-1">
                 <img
                   src="/assets/corvus/corvus-logo.png"
                   alt="Corvus Chess emblem"
@@ -124,23 +130,23 @@ export default function SettingsPage() {
                 />
               </div>
               <div>
-                <h1 className="font-serif text-xl font-bold tracking-tight text-[#1a1410]">
+                <h1 className="font-serif text-xl font-bold tracking-tight text-[#211A14]">
                   Corvus Chess Settings
                 </h1>
-                <p className="text-xs text-[#473626]">
-                  Stored locally in your browser · Synced with server profile in Task 3
+                <p className="text-xs text-[#5C4A32]">
+                  Manage your player identity, match defaults, and accessibility
                 </p>
               </div>
             </div>
-            <span className="rounded-md border border-[#8a704a] bg-[#f7eed8] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#1a1410]">
-              {prefs.authMode === 'online' ? 'Online Staged' : 'Offline Guest'}
+            <span className="rounded-sm border border-[#BBA77F] bg-[#F4EBD6] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#211A14]">
+              {prefs.authMode === 'online' ? 'Online Profile' : 'Guest Profile'}
             </span>
           </header>
 
           <div className="grid grid-cols-1 md:grid-cols-[220px_1fr]">
             <nav
               aria-label="Settings sections"
-              className="flex flex-row gap-1 overflow-x-auto border-b border-[#c9b388] bg-[#e5d5b3]/70 p-3 md:flex-col md:border-b-0 md:border-r"
+              className="flex flex-row gap-1 overflow-x-auto border-b border-[#BBA77F] bg-[#E3D3AE]/70 p-3 md:flex-col md:border-b-0 md:border-r"
             >
               {SECTIONS.map((sec) => {
                 const isActive = activeSection === sec.id;
@@ -150,16 +156,16 @@ export default function SettingsPage() {
                     type="button"
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => setActiveSection(sec.id)}
-                    className={`shrink-0 rounded-lg px-3 py-2.5 text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410] ${
+                    className={`shrink-0 rounded-sm border-l-2 px-3 py-2.5 text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#211A14] ${
                       isActive
-                        ? 'bg-[#1a1410] text-[#efe3c6] shadow-sm'
-                        : 'text-[#3b2d1f] hover:bg-[#d8c59e]/60'
+                        ? 'border-l-[#A48753] bg-[#281E15] text-[#F4EBD6]'
+                        : 'border-l-transparent text-[#3B2D1F] hover:bg-[#D8C59E]/60'
                     }`}
                   >
                     <span className="block text-xs font-bold">{sec.label}</span>
                     <span
                       className={`block text-[11px] ${
-                        isActive ? 'text-[#d8c59e]' : 'text-[#5e462c]'
+                        isActive ? 'text-[#EADDBE]/80' : 'text-[#5C4A32]'
                       }`}
                     >
                       {sec.subtitle}
@@ -169,15 +175,15 @@ export default function SettingsPage() {
               })}
             </nav>
 
-            <section className="bg-[#f6eedb] p-6">
+            <section className="bg-[#F4EBD6] p-6">
               {activeSection === 'account' && (
                 <div className="space-y-4">
-                  <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-[#5e462c]">
-                    Account &amp; Profile
+                  <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-[#5C4A32]">
+                    Player Identity
                   </h2>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
-                      <label htmlFor="settings-display-name" className="block text-xs font-bold text-[#1a1410]">
+                      <label htmlFor="settings-display-name" className="block text-xs font-bold text-[#211A14]">
                         Display Name
                       </label>
                       <input
@@ -185,11 +191,11 @@ export default function SettingsPage() {
                         type="text"
                         value={prefs.displayName}
                         onChange={(e) => updateAndPersist({ displayName: e.target.value })}
-                        className="mt-1.5 w-full rounded-lg border border-[#8a704a] bg-[#fffaf0] px-3 py-2 text-sm text-[#1a1410] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410]"
+                        className="mt-1.5 w-full rounded-sm border border-[#BBA77F] bg-[#FFFDF7] px-3 py-2 text-sm text-[#211A14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#211A14]"
                       />
                     </div>
                     <div>
-                      <label htmlFor="settings-handle" className="block text-xs font-bold text-[#1a1410]">
+                      <label htmlFor="settings-handle" className="block text-xs font-bold text-[#211A14]">
                         Club Handle
                       </label>
                       <input
@@ -197,14 +203,14 @@ export default function SettingsPage() {
                         type="text"
                         value={prefs.handle}
                         onChange={(e) => updateAndPersist({ handle: e.target.value })}
-                        className="mt-1.5 w-full rounded-lg border border-[#8a704a] bg-[#fffaf0] px-3 py-2 text-sm text-[#1a1410] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410]"
+                        className="mt-1.5 w-full rounded-sm border border-[#BBA77F] bg-[#FFFDF7] px-3 py-2 text-sm text-[#211A14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#211A14]"
                       />
                     </div>
                   </div>
                   <div className="pt-2">
                     <Link
                       href="/auth"
-                      className="inline-flex rounded-lg bg-[#1a1410] px-4 py-2 text-xs font-bold text-[#efe3c6] transition hover:bg-[#2c2016] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c99642]"
+                      className="inline-flex rounded-sm bg-[#281E15] px-4 py-2 text-xs font-bold text-[#F4EBD6] transition hover:bg-[#211A14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A48753]"
                     >
                       Switch Account / Sign In
                     </Link>
@@ -214,19 +220,19 @@ export default function SettingsPage() {
 
               {activeSection === 'general' && (
                 <div className="space-y-4">
-                  <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-[#5e462c]">
-                    General, Audio &amp; Clock
+                  <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-[#5C4A32]">
+                    General &amp; Match
                   </h2>
-                  <div className="divide-y divide-[#c9b388]">
+                  <div className="divide-y divide-[#BBA77F]/70">
                     <div className="flex flex-wrap items-center justify-between gap-4 pb-3.5">
                       <div>
-                        <p className="text-sm font-bold text-[#1a1410]">Default Clock Duration</p>
-                        <p className="text-xs text-[#473626]">Initial time per side for Bot and 1v1 matches.</p>
+                        <p className="text-sm font-bold text-[#211A14]">Default Clock Duration</p>
+                        <p className="text-xs text-[#5C4A32]">Initial time per side for Bot and 1v1 matches.</p>
                       </div>
                       <div
                         role="group"
                         aria-label="Default clock duration"
-                        className="inline-flex gap-1 rounded-lg border border-[#8a704a] bg-[#e5d5b3] p-1"
+                        className="inline-flex gap-1 rounded-sm border border-[#BBA77F] bg-[#EADDBE] p-1"
                       >
                         {CLOCK_OPTIONS.map((mins) => (
                           <button
@@ -234,13 +240,41 @@ export default function SettingsPage() {
                             type="button"
                             aria-pressed={prefs.defaultClockMinutes === mins}
                             onClick={() => updateAndPersist({ defaultClockMinutes: mins })}
-                            className={`rounded-md px-2.5 py-1 text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410] ${
+                            className={`rounded-xs px-2.5 py-1 text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#211A14] ${
                               prefs.defaultClockMinutes === mins
-                                ? 'bg-[#1a1410] text-[#efe3c6]'
-                                : 'text-[#473626] hover:text-[#1a1410]'
+                                ? 'bg-[#281E15] text-[#F4EBD6]'
+                                : 'text-[#5C4A32] hover:text-[#211A14]'
                             }`}
                           >
                             {mins} min
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+                      <div>
+                        <p className="text-sm font-bold text-[#211A14]">Default Bot Difficulty</p>
+                        <p className="text-xs text-[#5C4A32]">Preferred bot depth when entering a match.</p>
+                      </div>
+                      <div
+                        role="group"
+                        aria-label="Default bot difficulty"
+                        className="inline-flex gap-1 rounded-sm border border-[#BBA77F] bg-[#EADDBE] p-1"
+                      >
+                        {BOT_LEVEL_OPTIONS.map((lvl) => (
+                          <button
+                            key={lvl.id}
+                            type="button"
+                            aria-pressed={prefs.defaultBotLevel === lvl.id}
+                            onClick={() => updateAndPersist({ defaultBotLevel: lvl.id })}
+                            className={`rounded-xs px-2.5 py-1 text-xs font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#211A14] ${
+                              prefs.defaultBotLevel === lvl.id
+                                ? 'bg-[#281E15] text-[#F4EBD6]'
+                                : 'text-[#5C4A32] hover:text-[#211A14]'
+                            }`}
+                          >
+                            {lvl.label}
                           </button>
                         ))}
                       </div>
@@ -256,8 +290,8 @@ export default function SettingsPage() {
 
                     <ParchmentToggle
                       id="toggle-hand-anim"
-                      label="3D Hand Move Indicator"
-                      description="Show a non-blocking pointer path when pieces move on the board."
+                      label="Hand Move Indicator"
+                      description="Animate the gloved hand gliding from origin to destination square."
                       checked={prefs.showHandAnimation}
                       onChange={(showHandAnimation) => updateAndPersist({ showHandAnimation })}
                     />
@@ -267,14 +301,14 @@ export default function SettingsPage() {
 
               {activeSection === 'accessibility' && (
                 <div className="space-y-4">
-                  <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-[#5e462c]">
+                  <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-[#5C4A32]">
                     Accessibility
                   </h2>
-                  <div className="divide-y divide-[#c9b388]">
+                  <div className="divide-y divide-[#BBA77F]/70">
                     <ParchmentToggle
                       id="toggle-high-contrast"
                       label="High Contrast HUD"
-                      description="Strengthen border and panel contrast over the 3D viewport."
+                      description="Strengthen border and panel contrast during active matches."
                       checked={prefs.highContrast}
                       onChange={(highContrast) => updateAndPersist({ highContrast })}
                     />
@@ -292,24 +326,31 @@ export default function SettingsPage() {
                       checked={prefs.ariaAnnouncements}
                       onChange={(ariaAnnouncements) => updateAndPersist({ ariaAnnouncements })}
                     />
+                    <ParchmentToggle
+                      id="toggle-board-coords"
+                      label="Show Board Coordinates"
+                      description="Display rank (1–8) and file (a–h) labels along board edges."
+                      checked={prefs.showCoordinates}
+                      onChange={(showCoordinates) => updateAndPersist({ showCoordinates })}
+                    />
                   </div>
                 </div>
               )}
 
               {activeSection === 'advanced' && (
                 <div className="space-y-4">
-                  <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-[#5e462c]">
+                  <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-[#5C4A32]">
                     Advanced
                   </h2>
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#c9b388] pb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#BBA77F]/70 pb-4">
                     <div>
-                      <p className="text-sm font-bold text-[#1a1410]">Default Connection Mode</p>
-                      <p className="text-xs text-[#473626]">Choose Offline-first play or Online lobby staging.</p>
+                      <p className="text-sm font-bold text-[#211A14]">Default Connection Mode</p>
+                      <p className="text-xs text-[#5C4A32]">Choose Offline-first play or Online lobby staging.</p>
                     </div>
                     <div
                       role="group"
                       aria-label="Default connection mode"
-                      className="inline-flex gap-1 rounded-lg border border-[#8a704a] bg-[#e5d5b3] p-1"
+                      className="inline-flex gap-1 rounded-sm border border-[#BBA77F] bg-[#EADDBE] p-1"
                     >
                       {(['offline', 'online'] as const).map((mode) => (
                         <button
@@ -317,10 +358,10 @@ export default function SettingsPage() {
                           type="button"
                           aria-pressed={prefs.networkMode === mode}
                           onClick={() => updateAndPersist({ networkMode: mode })}
-                          className={`rounded-md px-3 py-1 text-xs font-bold capitalize transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410] ${
+                          className={`rounded-xs px-3 py-1 text-xs font-bold capitalize transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#211A14] ${
                             prefs.networkMode === mode
-                              ? 'bg-[#1a1410] text-[#efe3c6]'
-                              : 'text-[#473626] hover:text-[#1a1410]'
+                              ? 'bg-[#281E15] text-[#F4EBD6]'
+                              : 'text-[#5C4A32] hover:text-[#211A14]'
                           }`}
                         >
                           {mode}
@@ -333,7 +374,7 @@ export default function SettingsPage() {
                     <button
                       type="button"
                       onClick={handleResetDefaults}
-                      className="rounded-lg border-2 border-[#1a1410] px-4 py-2 text-xs font-bold text-[#1a1410] transition hover:bg-[#e2d1ac] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1a1410]"
+                      className="rounded-sm border border-[#BBA77F] bg-[#EADDBE] px-4 py-2 text-xs font-bold text-[#211A14] transition hover:border-[#211A14] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#211A14]"
                     >
                       Reset All Preferences to Defaults
                     </button>

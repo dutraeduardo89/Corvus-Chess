@@ -710,7 +710,7 @@ export default function ChessBoard3D({
 
   const modeBadgeLabel =
     mode === 'bot'
-      ? `Bot · ${botLevel === 'easy' ? 'Easy' : botLevel === 'tactical' ? 'Tactical' : 'Medium'}`
+      ? `Playing vs Computer · ${botLevel === 'easy' ? 'Easy' : botLevel === 'tactical' ? 'Tactical' : 'Medium'}`
       : mode === 'pvp'
         ? '1v1 Local'
         : 'Free Practice';
@@ -726,36 +726,32 @@ export default function ChessBoard3D({
 
   const activeWhite = mode !== 'free' && !isPaused && turn === 'w' && timeoutWinner === null;
   const activeBlack = mode !== 'free' && !isPaused && turn === 'b' && timeoutWinner === null;
-  const panelBorder = prefs.highContrast ? 'border-[#e2b45d]' : 'border-[#473626]';
+  const panelBorder = prefs.highContrast ? 'border-[#e2b45d]' : 'border-[#473626]/80';
 
   return (
     <div className="relative flex min-h-screen w-full flex-col overflow-x-hidden bg-[#140f0b] text-[#efe3c6] select-none">
       <header
         role="region"
         aria-label="Corvus Chess match controls"
-        className={`z-10 mx-auto mt-3 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2.5 rounded-sm border ${panelBorder} bg-[#1a1410] px-3.5 py-2 shadow-xl`}
+        className={`z-10 mx-auto mt-3 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2.5 rounded-sm border ${panelBorder} bg-[#1a1410] px-3.5 py-2 shadow-lg`}
       >
         <Link
           href="/hub"
           aria-label="Back to Hub"
-          className="rounded-sm border border-[#473626] bg-[#2c2016] px-2.5 py-1 font-sans text-xs font-semibold text-[#efe3c6] transition hover:border-[#c99642] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+          className="rounded-sm border border-[#473626]/70 bg-[#2c2016] px-2.5 py-1 font-sans text-xs font-semibold text-[#efe3c6] transition hover:border-[#c99642] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
         >
           ← Hub
         </Link>
 
-        <span className="rounded-sm border border-[#473626] bg-[#140f0b] px-2 py-0.5 font-sans text-[10px] font-bold uppercase tracking-[0.14em] text-[#d8c59e]">
+        <span className="font-serif text-xs font-bold tracking-wide text-[#efe3c6]">
           {modeBadgeLabel}
         </span>
 
-        <span
-          className={`rounded-sm border px-2 py-0.5 font-sans text-[10px] font-bold uppercase tracking-wider ${
-            isOnline
-              ? 'border-[#c99642] bg-[#c99642]/15 text-[#e2b45d]'
-              : 'border-[#473626] bg-[#140f0b] text-[#a48e6c]'
-          }`}
-        >
-          {isOnline ? `Online${roomCode ? ` · ${roomCode}` : ''}` : 'Offline'}
-        </span>
+        {isOnline && (
+          <span className="rounded-sm border border-[#c99642]/70 bg-[#c99642]/15 px-2 py-0.5 font-sans text-[10px] font-bold uppercase tracking-wider text-[#e2b45d]">
+            Online{roomCode ? ` · ${roomCode}` : ''}
+          </span>
+        )}
 
         <span aria-hidden="true" className="h-4 w-px bg-[#473626]" />
 
@@ -804,7 +800,7 @@ export default function ChessBoard3D({
             disabled={!canUndo || isPaused || isBotThinking || Boolean(pendingPromotion) || timeoutWinner !== null}
             aria-label="Undo move (shortcut Ctrl+Z)"
             title="Undo move (Ctrl+Z)"
-            className="rounded-sm border border-[#473626] bg-[#2c2016] px-2.5 py-1 font-semibold text-[#efe3c6] transition hover:border-[#c99642] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+            className="rounded-sm px-2.5 py-1 font-semibold text-[#d8c59e] transition hover:bg-[#2c2016] hover:text-[#efe3c6] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
           >
             Undo
           </button>
@@ -815,7 +811,7 @@ export default function ChessBoard3D({
             aria-label="Pause match (Esc)"
             aria-expanded={isPaused}
             aria-controls="pause-screen-dialog"
-            className="rounded-sm border border-[#473626] bg-[#2c2016] px-2.5 py-1 font-semibold text-[#efe3c6] transition hover:border-[#c99642] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+            className="rounded-sm px-2.5 py-1 font-semibold text-[#d8c59e] transition hover:bg-[#2c2016] hover:text-[#efe3c6] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
           >
             Pause
           </button>
@@ -833,25 +829,26 @@ export default function ChessBoard3D({
             type="button"
             onClick={() => setIsGuideOpen((prev) => !prev)}
             aria-label="Open pieces and tactical guide"
+            title="Pieces & Tactical Guide"
             aria-expanded={isGuideOpen}
             aria-controls="chess-guide-dialog"
-            className="rounded-sm border border-[#473626] bg-[#2c2016] px-2.5 py-1 font-semibold text-[#efe3c6] transition hover:border-[#c99642] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
+            className="flex h-7 w-7 items-center justify-center rounded-full border border-[#473626] bg-[#2c2016] font-serif text-xs font-bold text-[#efe3c6] transition hover:border-[#c99642] hover:text-[#e2b45d] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d]"
           >
-            Guide
+            ?
           </button>
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center gap-6 px-4 py-5 lg:flex-row lg:items-start lg:py-6">
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center gap-5 px-4 py-4 lg:flex-row lg:items-start lg:py-5">
         <section
           aria-label="Vintage 2D chess board"
           className="flex flex-col items-center justify-center"
         >
-          <div className="rounded-sm border border-[#5e462c] bg-[#241911] p-3.5 shadow-[0_22px_54px_rgba(0,0,0,0.72)] ring-1 ring-inset ring-[#c99642]/30 sm:p-4">
+          <div className="rounded-sm border border-[#5e462c] bg-[#241911] p-3 shadow-2xl ring-1 ring-inset ring-[#c99642]/25 sm:p-4">
             <div
               role="grid"
               aria-label="Chessboard"
-              className="grid grid-cols-8 border-2 border-[#140f0b] bg-[#140f0b] shadow-inner"
+              className="grid grid-cols-8 border-2 border-[#140f0b] bg-[#140f0b]"
             >
               {displayRanks.map((rank, rowIdx) =>
                 displayFiles.map((file, colIdx) => {
@@ -889,11 +886,11 @@ export default function ChessBoard3D({
                       type="button"
                       onClick={() => handleSquareClick(sq)}
                       aria-label={`${sq}: ${pieceLabel}${isLegalDest ? ', legal move' : ''}`}
-                      className={`relative flex h-11 w-11 items-center justify-center border-[0.5px] border-[#1a1410]/15 transition-colors cursor-pointer focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d] sm:h-14 sm:w-14 md:h-16 md:w-16 ${squareBg} ${
+                      className={`relative flex h-12 w-12 items-center justify-center border-[0.5px] border-[#1a1410]/15 transition-colors cursor-pointer focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b45d] sm:h-16 sm:w-16 md:h-[4.5rem] md:w-[4.5rem] ${squareBg} ${
                         isKingCheck ? 'ring-2 ring-inset ring-[#991b1b]' : ''
                       }`}
                     >
-                      {colIdx === 0 && (
+                      {prefs.showCoordinates && colIdx === 0 && (
                         <span
                           aria-hidden="true"
                           className={`pointer-events-none absolute left-1 top-0.5 font-mono text-[10px] font-bold ${
@@ -904,7 +901,7 @@ export default function ChessBoard3D({
                         </span>
                       )}
 
-                      {rowIdx === 7 && (
+                      {prefs.showCoordinates && rowIdx === 7 && (
                         <span
                           aria-hidden="true"
                           className={`pointer-events-none absolute bottom-0.5 right-1 font-mono text-[10px] font-bold ${
@@ -933,8 +930,8 @@ export default function ChessBoard3D({
                         <VintagePieceSvg
                           type={piece.type}
                           color={piece.color}
-                          className={`pointer-events-none h-9 w-9 sm:h-11 sm:w-11 md:h-12 md:w-12 ${
-                            isSelected ? 'scale-110 transition-transform' : ''
+                          className={`pointer-events-none h-10 w-10 transition-transform duration-200 sm:h-12 sm:w-12 md:h-14 md:w-14 ${
+                            isSelected ? 'scale-110' : lastMove?.to === sq ? 'scale-105' : ''
                           }`}
                         />
                       )}
@@ -953,9 +950,9 @@ export default function ChessBoard3D({
           {mode !== 'free' && (
             <section
               aria-label="Chess clock"
-              className={`rounded-sm border ${panelBorder} bg-[#1a1410] p-3.5 shadow-xl`}
+              className={`rounded-sm border ${panelBorder} bg-[#1a1410] p-3.5 shadow-lg`}
             >
-              <div className="mb-2 flex items-center justify-between border-b border-[#473626] pb-1.5">
+              <div className="mb-2.5 flex items-center justify-between border-b border-[#473626] pb-1.5">
                 <h2 className="font-sans text-[10px] font-bold uppercase tracking-[0.16em] text-[#a48e6c]">
                   Club Clock
                 </h2>
@@ -964,22 +961,22 @@ export default function ChessBoard3D({
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="divide-y divide-[#473626]/70">
                 <div
                   aria-label={`Black clock: ${formatClock(blackTimeMs)}`}
-                  className={`flex flex-col justify-between rounded-sm border px-2.5 py-2 transition ${
+                  className={`flex items-center justify-between border-l-2 py-2 pl-2.5 transition ${
                     activeBlack
-                      ? 'border-[#e2b45d] bg-[#efe3c6] text-[#1a1410]'
-                      : 'border-[#473626] bg-[#140f0b] text-[#a48e6c]'
+                      ? 'border-l-[#e2b45d] text-[#efe3c6]'
+                      : 'border-l-transparent text-[#a48e6c]'
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase tracking-wider">
-                    <span aria-hidden="true" className="h-2 w-2 rounded-full border border-current bg-[#1a1410]" />
+                  <span className="flex items-center gap-2 font-sans text-xs font-semibold">
+                    <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-[#a48e6c] bg-[#140f0b]" />
                     Black{mode === 'bot' ? (playerSide === 'b' ? ' (You)' : ' (Bot)') : ''}
                   </span>
                   <span
-                    className={`mt-1 font-mono text-base font-bold tabular-nums ${
-                      blackTimeMs < 30000 && !activeBlack ? 'text-[#e2b45d]' : ''
+                    className={`font-mono text-2xl font-bold tabular-nums ${
+                      activeBlack ? 'text-[#efe3c6]' : blackTimeMs < 30000 ? 'text-[#e2b45d]' : ''
                     }`}
                   >
                     {formatClock(blackTimeMs)}
@@ -988,19 +985,19 @@ export default function ChessBoard3D({
 
                 <div
                   aria-label={`White clock: ${formatClock(whiteTimeMs)}`}
-                  className={`flex flex-col justify-between rounded-sm border px-2.5 py-2 transition ${
+                  className={`flex items-center justify-between border-l-2 py-2 pl-2.5 transition ${
                     activeWhite
-                      ? 'border-[#e2b45d] bg-[#efe3c6] text-[#1a1410]'
-                      : 'border-[#473626] bg-[#140f0b] text-[#a48e6c]'
+                      ? 'border-l-[#e2b45d] text-[#efe3c6]'
+                      : 'border-l-transparent text-[#a48e6c]'
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 font-sans text-[11px] font-bold uppercase tracking-wider">
-                    <span aria-hidden="true" className="h-2 w-2 rounded-full border border-[#473626] bg-[#f5ebd2]" />
+                  <span className="flex items-center gap-2 font-sans text-xs font-semibold">
+                    <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-[#473626] bg-[#f5ebd2]" />
                     White{mode === 'bot' ? (playerSide === 'w' ? ' (You)' : ' (Bot)') : ''}
                   </span>
                   <span
-                    className={`mt-1 font-mono text-base font-bold tabular-nums ${
-                      whiteTimeMs < 30000 && !activeWhite ? 'text-[#e2b45d]' : ''
+                    className={`font-mono text-2xl font-bold tabular-nums ${
+                      activeWhite ? 'text-[#efe3c6]' : whiteTimeMs < 30000 ? 'text-[#e2b45d]' : ''
                     }`}
                   >
                     {formatClock(whiteTimeMs)}
@@ -1022,36 +1019,25 @@ export default function ChessBoard3D({
 
           <section
             aria-label="Move history"
-            className={`flex flex-col rounded-sm border ${panelBorder} bg-[#1a1410] p-3.5 shadow-xl`}
+            className={`flex flex-col rounded-sm border ${panelBorder} bg-[#1a1410] p-3.5 shadow-lg`}
           >
-            <div className="mb-2 flex items-center justify-between border-b border-[#473626] pb-2">
+            <div className="mb-2 border-b border-[#473626] pb-1.5">
               <h2 className="font-sans text-[10px] font-bold uppercase tracking-[0.16em] text-[#a48e6c]">
-                Move History
+                Moves
               </h2>
-              <span className="rounded-xs bg-[#2c2016] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#d8c59e]">
-                {history.length}
-              </span>
             </div>
-
-            {movePairs.length > 0 && (
-              <div className="mb-1 grid grid-cols-[1.75rem_1fr_1fr] px-1.5 font-sans text-[10px] font-bold uppercase tracking-wider text-[#a48e6c]">
-                <span>#</span>
-                <span>White</span>
-                <span>Black</span>
-              </div>
-            )}
 
             <div className="max-h-64 space-y-0.5 overflow-y-auto pr-1 font-mono text-xs tabular-nums">
               {movePairs.length === 0 ? (
-                <p className="py-2 font-sans text-xs text-[#a48e6c]">No moves recorded yet.</p>
+                <p className="py-2 font-sans text-xs text-[#a48e6c]">Moves will appear here.</p>
               ) : (
                 movePairs.map((pair, idx) => {
                   const isLatest = idx === movePairs.length - 1;
                   return (
                     <div
                       key={pair.num}
-                      className={`grid grid-cols-[1.75rem_1fr_1fr] items-center rounded-xs px-1.5 py-1 ${
-                        isLatest ? 'bg-[#c99642]/15 text-[#efe3c6]' : 'odd:bg-[#2c2016]/50'
+                      className={`grid grid-cols-[2rem_1fr_1fr] items-center rounded-xs px-1.5 py-1 ${
+                        isLatest ? 'bg-[#c99642]/15 text-[#efe3c6]' : 'odd:bg-[#2c2016]/45'
                       }`}
                     >
                       <span className="text-[#a48e6c]">{pair.num}.</span>

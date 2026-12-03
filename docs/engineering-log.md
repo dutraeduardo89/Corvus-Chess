@@ -14,6 +14,14 @@ Living record of tasks, architectural decisions, bugs found/fixed, and verificat
 
 ---
 
+### [2026-12-03] `/play`, `/auth`, `/settings` Refinements & Backend Side/Clock DDD Invariants
+- **Summary**:
+  - Refined `/play` (`ChessBoard3D.tsx`): `Playing vs Computer` HUD, grouped `Undo`/`Pause`/`Restart`, `?` guide icon button, larger board with tighter spacing, stacked Black-over-White `Club Clock` with larger digits, and clean `Moves` panel (`Moves will appear here.`).
+  - Refined `/auth` (`auth/page.tsx`): `#17130F`/`#EADDBE`/`#F4EBD6`/`#BBA77F`/`#211A14`/`#281E15`/`#A48753` palette, `PLAYER ACCESS` header, `Welcome Back, Player`, show/hide password toggle, `Enter the Club` / `Join the Club` / `Play as Guest`.
+  - Refined `/settings` (`settings/page.tsx`, `preferences.ts`): left indicator bar, `Player Identity`, `Default Bot Difficulty`, `Show Board Coordinates`, softer shadow, no internal task labels.
+  - Extended Backend DDD (`SidePreference.cs`, `ClockSettings.cs`, `Game.cs`, `CreateGameCommand.cs`, `GameDto.cs`, `GameEndpoints.cs`) to enforce side (`White`/`Black`/`Random`) and clock (`1..60` min) invariants.
+- **Verification**: `cd frontend && npx tsc --noEmit`, `cd frontend && npm run build`, `dotnet build backend/ChessApi.csproj --no-restore` (0 errors).
+
 ### [2026-12-03] Anti-Slop Hub Polish, Side (`White`/`Black`/`Random`) & Clock Pre-Match Setup
 - **Summary**:
   - Removed `CORVUS CHESS` title from `/hub` top bar and softened borders/shadows to restrained vintage hairlines.

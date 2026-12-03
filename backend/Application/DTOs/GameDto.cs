@@ -7,6 +7,8 @@ public sealed record GameDto(
     string Fen,
     string Status,
     string Turn,
+    string PlayerSide,
+    int ClockMinutes,
     DateTime CreatedAt)
 {
     public static GameDto FromDomain(Game game) => new(
@@ -14,5 +16,7 @@ public sealed record GameDto(
         game.Fen,
         game.Status,
         game.CurrentTurn.ToString(),
+        game.PlayerSide.ToString(),
+        game.Clock.InitialMinutes,
         game.CreatedAt);
 }

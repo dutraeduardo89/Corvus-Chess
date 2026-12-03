@@ -1,3 +1,5 @@
+import type { BotLevel } from '@/components/chessModes';
+
 export type AuthMode = 'guest' | 'online';
 export type NetworkMode = 'offline' | 'online';
 export type ClockMinutes = 3 | 5 | 10;
@@ -11,8 +13,10 @@ export interface CorvusPreferences {
   reducedMotion: boolean;
   ariaAnnouncements: boolean;
   showHandAnimation: boolean;
+  showCoordinates: boolean;
   soundEffects: boolean;
   defaultClockMinutes: ClockMinutes;
+  defaultBotLevel: BotLevel;
 }
 
 const STORAGE_KEY = 'corvus-chess-preferences-v1';
@@ -26,8 +30,10 @@ export const DEFAULT_PREFERENCES: CorvusPreferences = {
   reducedMotion: false,
   ariaAnnouncements: true,
   showHandAnimation: true,
+  showCoordinates: true,
   soundEffects: true,
   defaultClockMinutes: 5,
+  defaultBotLevel: 'medium',
 };
 
 export function loadPreferences(): CorvusPreferences {
@@ -45,6 +51,12 @@ export function loadPreferences(): CorvusPreferences {
       parsed.defaultClockMinutes === 10
         ? parsed.defaultClockMinutes
         : DEFAULT_PREFERENCES.defaultClockMinutes;
+    const botLevel =
+      parsed.defaultBotLevel === 'easy' ||
+      parsed.defaultBotLevel === 'medium' ||
+      parsed.defaultBotLevel === 'tactical'
+        ? parsed.defaultBotLevel
+        : DEFAULT_PREFERENCES.defaultBotLevel;
 
     return {
       displayName:
@@ -67,11 +79,16 @@ export function loadPreferences(): CorvusPreferences {
         typeof parsed.showHandAnimation === 'boolean'
           ? parsed.showHandAnimation
           : DEFAULT_PREFERENCES.showHandAnimation,
+      showCoordinates:
+        typeof parsed.showCoordinates === 'boolean'
+          ? parsed.showCoordinates
+          : DEFAULT_PREFERENCES.showCoordinates,
       soundEffects:
         typeof parsed.soundEffects === 'boolean'
           ? parsed.soundEffects
           : DEFAULT_PREFERENCES.soundEffects,
       defaultClockMinutes: clock,
+      defaultBotLevel: botLevel,
     };
   } catch {
     return DEFAULT_PREFERENCES;

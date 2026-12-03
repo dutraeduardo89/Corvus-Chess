@@ -11,10 +11,20 @@ public static class GameEndpoints
     {
         app.MapGet("/", () => "Corvus Chess API Rodando!");
 
-        app.MapPost("/games", async (IMediator mediator, CancellationToken ct) =>
+        app.MapPost("/games", async (
+            CreateGameRequest? input,
+            IMediator mediator,
+            CancellationToken ct) =>
         {
-            var game = await mediator.Send(new CreateGameCommand(), ct);
-            return Results.Created($"/games/{game.Id}", game);
+            try
+            {
+                var game = await mediator.Send(new CreateGameCommand(input?.Side, input?.ClockMinutes), ct);
+                return Results.Created($"/games/{game.Id}", game);
+            }
+            catch (DomainException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
         });
 
         app.MapGet("/games/{id:int}", async (int id, IMediator mediator, CancellationToken ct) =>
@@ -61,6 +71,8 @@ public static class GameEndpoints
 
         return app;
     }
+
+    public sealed record CreateGameRequest(string? Side = null, int? ClockMinutes = null);
 
     public sealed record UpdateGameRequest(string Fen, string Status);
 

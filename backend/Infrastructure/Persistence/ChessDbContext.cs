@@ -21,6 +21,8 @@ public sealed class ChessDbContext(DbContextOptions<ChessDbContext> options) : D
             builder.Ignore(g => g.CurrentTurn);
             builder.Ignore(g => g.StatusEnum);
             builder.Ignore(g => g.IsFinished);
+            builder.Ignore(g => g.PlayerSide);
+            builder.Ignore(g => g.Clock);
         });
     }
 }
